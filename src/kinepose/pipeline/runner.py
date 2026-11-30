@@ -36,6 +36,7 @@ from kinepose.pipeline.pose import (
 from kinepose.pipeline.segmentation import segmentar_sujeto
 from kinepose.pipeline.stabilization import estabilizar_video
 from kinepose.pipeline.tracking import (
+    corregir_intercambio_piernas,
     detectar_repeticiones,
     medir_jitter_angular,
     suavizar_senales_temporales,
@@ -121,7 +122,8 @@ def analizar_sesion_video(
         modo_estatico=static_mode,
         progress_cb=lambda p: _emit("pose", 48 + int(p * 0.30), "Estimando pose cuadro a cuadro..."),
     )
-    lm, fps = r_pose["landmarks"], float(r_pose["fps"])
+    lm_raw, fps = r_pose["landmarks"], float(r_pose["fps"])
+    lm, swap_stats = corregir_intercambio_piernas(lm_raw, fps=fps)
     lado = side or lado_mas_visible(lm)
     validos = validar_longitud_segmentos(lm, lado)
     lm_val = lm.copy()
@@ -200,6 +202,7 @@ def analizar_sesion_video(
         "modo_estatico": static_mode,
         "cuadros_con_pose_pct": round(float(np.mean(~np.isnan(lm[:, 0, 0])) * 100.0), 2),
         "cuadros_descartados_por_anatomia_pct": round(float(np.mean(~validos) * 100.0), 2),
+        "correccion_piernas": swap_stats,
         "jitter_crudo_deg": round(jitter_crudo, 3),
         "jitter_suavizado_deg": round(jitter_suav, 3),
         "angulo_principal": resolved_primary,
