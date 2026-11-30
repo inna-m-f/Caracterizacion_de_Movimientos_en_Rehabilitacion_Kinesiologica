@@ -15,6 +15,7 @@ const state = {
   cyclePct: 50,
   playTimer: null,
   comparatorSessions: [],
+  activeJobRunning: false,
 };
 
 const ANGLE_NAMES = {
@@ -95,6 +96,7 @@ function switchView(viewId) {
   $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === viewId));
   updateBreadcrumb();
 
+  if (viewId === "new-session" && !state.activeJobRunning) resetNewSessionForm();
   if (viewId === "comparator") refreshComparatorSelectors();
   if (viewId === "patient-portal") refreshPortal();
   if (viewId === "exercises") renderExercises();
@@ -412,6 +414,27 @@ function setStepperStep(activeStep) {
   });
 }
 
+function resetNewSessionForm() {
+  state.selectedFile = null;
+  const inp = $("#ns-file");
+  if (inp) inp.value = "";
+  const title = $("#dropzone-title");
+  if (title) title.textContent = "Arrastra el video aquí o haz clic para seleccionarlo";
+  const btnUp = $("#btn-upload-process");
+  if (btnUp) {
+    btnUp.disabled = true;
+    btnUp.textContent = "Subir y analizar video";
+  }
+  const btnSample = $("#btn-use-sample");
+  if (btnSample) {
+    btnSample.disabled = false;
+    btnSample.textContent = "Probar con video de ejemplo";
+  }
+  $("#job-progress-card")?.classList.add("hidden");
+  $("#session-result-card")?.classList.add("hidden");
+  setStepperStep(1);
+}
+
 function setupDropzone(dzId, inputId, titleId, onFile) {
   const dz = $(dzId);
   const inp = $(inputId);
@@ -421,8 +444,12 @@ function setupDropzone(dzId, inputId, titleId, onFile) {
       ? `Archivo listo: ${file.name} (${(file.size / 1e6).toFixed(1)} MB)`
       : "Arrastra el video aquí o haz clic para seleccionarlo";
   };
-  dz.addEventListener("click", () => inp.click());
-  dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") inp.click(); });
+  const openPicker = () => {
+    inp.value = "";
+    inp.click();
+  };
+  dz.addEventListener("click", openPicker);
+  dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") openPicker(); });
   inp.addEventListener("change", () => assign(inp.files[0] || null));
   dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
   dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
@@ -434,7 +461,16 @@ function setupDropzone(dzId, inputId, titleId, onFile) {
 }
 
 async function runSessionPipeline(uploadFn) {
+  if (state.activeJobRunning) return;
+  state.activeJobRunning = true;
   setStepperStep(3);
+
+  const btnUp = $("#btn-upload-process");
+  const btnSample = $("#btn-use-sample");
+  btnUp.disabled = true;
+  btnSample.disabled = true;
+  btnUp.textContent = "Procesando...";
+
   const progCard = $("#job-progress-card");
   const resCard = $("#session-result-card");
   progCard.classList.remove("hidden");
@@ -470,8 +506,14 @@ async function runSessionPipeline(uploadFn) {
     }
 
     const done = await api.getSession(session.id);
+    setStepperStep(4);
     toast("Sesión procesada y guardada");
     await refreshData();
+
+    // Limpiar archivo ya procesado para permitir registrar una nueva sesión de inmediato
+    state.selectedFile = null;
+    $("#ns-file").value = "";
+    $("#dropzone-title").textContent = "Arrastra un nuevo video aquí o haz clic para seleccionarlo";
 
     const m = done.metrics || {};
     resCard.innerHTML = `
@@ -484,16 +526,23 @@ async function runSessionPipeline(uploadFn) {
       </div>
       <video class="media-video" controls playsinline src="/api/sessions/${done.id}/media/annotated?t=${Date.now()}"></video>
       <div class="action-row" style="margin-top:12px;">
-        <button class="btn btn-primary btn-sm" id="btn-go-cmp-after">Ir al comparador</button>
+        <button class="btn btn-primary btn-sm" id="btn-register-another">Registrar otra sesión</button>
+        <button class="btn btn-secondary btn-sm" id="btn-go-cmp-after">Ir al comparador</button>
       </div>
     `;
     resCard.classList.remove("hidden");
     $("#btn-open-full-result").addEventListener("click", () => openSessionDetailModal(done.id));
+    $("#btn-register-another").addEventListener("click", resetNewSessionForm);
     $("#btn-go-cmp-after").addEventListener("click", () => switchView("comparator"));
   } catch (err) {
     toast(err.message, true);
     $("#job-stage-label").textContent = "No se pudo completar el análisis";
     $("#job-message").textContent = err.message;
+  } finally {
+    state.activeJobRunning = false;
+    btnUp.textContent = "Subir y analizar video";
+    btnUp.disabled = !state.selectedFile;
+    btnSample.disabled = false;
   }
 }
 
@@ -877,7 +926,11 @@ async function init() {
   });
 
   $("#btn-portal-upload").addEventListener("click", async () => {
-    if (!state.portalFile || !state.selectedPatientId) return;
+    if (!state.portalFile || !state.selectedPatientId || state.activeJobRunning) return;
+    state.activeJobRunning = true;
+    const btn = $("#btn-portal-upload");
+    btn.disabled = true;
+    btn.textContent = "Enviando y analizando...";
     const prog = $("#portal-progress");
     prog.classList.remove("hidden");
     $("#portal-bar").style.width = "10%";
@@ -902,11 +955,16 @@ async function init() {
       }
       toast("Video enviado y analizado");
       state.portalFile = null;
-      $("#btn-portal-upload").disabled = true;
+      $("#portal-file").value = "";
       $("#portal-dropzone-title").textContent = "Selecciona o arrastra tu video aquí";
       await refreshData();
+      setTimeout(() => prog.classList.add("hidden"), 1200);
     } catch (err) {
       toast(err.message, true);
+    } finally {
+      state.activeJobRunning = false;
+      btn.textContent = "Enviar al kinesiólogo";
+      btn.disabled = !state.portalFile;
     }
   });
 

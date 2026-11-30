@@ -34,9 +34,9 @@ class JobManager:
         def _update(stage: str, pct: int, msg: str) -> None:
             with self._lock:
                 cur = self._jobs[job_id]
-                cur.status = "running" if pct < 100 else "completed"
+                cur.status = "running"
                 cur.stage = stage
-                cur.progress_pct = max(0, min(100, int(pct)))
+                cur.progress_pct = max(0, min(99, int(pct)))
                 cur.message = msg
                 cur.updated_at = datetime.utcnow().isoformat(timespec="seconds") + "Z"
 

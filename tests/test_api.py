@@ -56,3 +56,30 @@ def test_patients_and_exercises_crud(tmp_path: Path):
     )
     assert upd.status_code == 200
     assert upd.json()["verified_by_kinesiologist"] is True
+
+
+def test_job_manager_completed_only_after_fn_returns():
+    import time
+    from kinepose.api.jobs import JobManager
+
+    jm = JobManager(max_workers=1)
+    saved_to_db = {"done": False}
+
+    def work(emit):
+        emit("completed", 100, "Pipeline terminó, guardando en BD...")
+        time.sleep(0.15)
+        saved_to_db["done"] = True
+
+    job = jm.submit("ses-test", work)
+    saw_running_at_99 = False
+    for _ in range(50):
+        cur = jm.get(job.job_id)
+        if cur.status == "running" and cur.progress_pct == 99:
+            saw_running_at_99 = True
+        if cur.status == "completed":
+            assert saved_to_db["done"] is True
+            break
+        time.sleep(0.02)
+    else:
+        raise AssertionError("Job no completó a tiempo")
+    assert saw_running_at_99 is True
