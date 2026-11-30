@@ -25,6 +25,11 @@ export const api = {
   getPatientHistory: (id) => request(`/api/patients/${id}/history`),
 
   listExercises: () => request("/api/exercises"),
+  createExercise: (body) => request("/api/exercises", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
   updateExercise: (id, body) => request(`/api/exercises/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -33,6 +38,12 @@ export const api = {
 
   listSessions: (patientId = "") => request(`/api/sessions${patientId ? `?patient_id=${patientId}` : ""}`),
   getSession: (id) => request(`/api/sessions/${id}`),
+  updateSession: (id, body) => request(`/api/sessions/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }),
+  deleteSession: (id) => request(`/api/sessions/${id}`, { method: "DELETE" }),
   uploadSession: (formData) => request("/api/sessions/upload", { method: "POST", body: formData }),
   createSampleSession: (formData) => request("/api/sessions/from-sample", { method: "POST", body: formData }),
   processSession: (id, body) => request(`/api/sessions/${id}/process`, {

@@ -14,6 +14,8 @@ LANDMARK_ENUM = mp.solutions.pose.PoseLandmark
 LADO = {
     "izq": {
         "hombro": LANDMARK_ENUM.LEFT_SHOULDER,
+        "codo": LANDMARK_ENUM.LEFT_ELBOW,
+        "muneca": LANDMARK_ENUM.LEFT_WRIST,
         "cadera": LANDMARK_ENUM.LEFT_HIP,
         "rodilla": LANDMARK_ENUM.LEFT_KNEE,
         "tobillo": LANDMARK_ENUM.LEFT_ANKLE,
@@ -22,6 +24,8 @@ LADO = {
     },
     "der": {
         "hombro": LANDMARK_ENUM.RIGHT_SHOULDER,
+        "codo": LANDMARK_ENUM.RIGHT_ELBOW,
+        "muneca": LANDMARK_ENUM.RIGHT_WRIST,
         "cadera": LANDMARK_ENUM.RIGHT_HIP,
         "rodilla": LANDMARK_ENUM.RIGHT_KNEE,
         "tobillo": LANDMARK_ENUM.RIGHT_ANKLE,
@@ -224,6 +228,8 @@ def calcular_angulos_articulares(
         "rodilla": mask(angulo_3p(pt("cadera"), pt("rodilla"), pt("tobillo")), "cadera", "rodilla", "tobillo"),
         "cadera": mask(angulo_3p(pt("hombro"), pt("cadera"), pt("rodilla")), "hombro", "cadera", "rodilla"),
         "tronco": mask(angulo_con_referencia(pt("cadera"), pt("hombro"), ref_horizontal_deg + 90.0), "hombro", "cadera"),
+        "hombro": mask(angulo_3p(pt("cadera"), pt("hombro"), pt("codo")), "cadera", "hombro", "codo"),
+        "codo": mask(angulo_3p(pt("hombro"), pt("codo"), pt("muneca")), "hombro", "codo", "muneca"),
         "muslo": mask(angulo_con_referencia(pt("cadera"), pt("rodilla"), ref_horizontal_deg), "cadera", "rodilla"),
         "pierna": mask(angulo_con_referencia(pt("rodilla"), pt("tobillo"), ref_horizontal_deg), "rodilla", "tobillo"),
     }

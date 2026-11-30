@@ -410,7 +410,13 @@
           <div class="view-header">
             <div>
               <h1>Catálogo de ejercicios</h1>
-              <p class="subtitle">Los ejercicios inferidos desde nombres de carpetas figuran como <strong>Pendiente de validar</strong> hasta que el kinesiólogo confirme su nombre clínico y articulación principal.</p>
+              <p class="subtitle">Crea nuevos ejercicios para tren superior o inferior, o valida los detectados automáticamente por el sistema.</p>
+            </div>
+            <div class="header-actions">
+              <button class="btn btn-primary" id="btn-open-new-exercise">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>Nuevo ejercicio</span>
+              </button>
             </div>
           </div>
           <div id="exercises-grid" class="exercises-grid"></div>
@@ -531,6 +537,39 @@
         <button class="btn btn-ghost btn-sm" data-close-modal="modal-session">Cerrar</button>
       </div>
       <div id="modal-session-body"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Nuevo Ejercicio -->
+  <div id="modal-exercise" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-exercise-title">
+    <div class="modal-backdrop" data-close-modal="modal-exercise"></div>
+    <div class="modal-card">
+      <h2 id="modal-exercise-title" style="margin:0 0 6px;font-size:18px;">Crear ejercicio personalizado</h2>
+      <p class="card-subtitle" style="margin-bottom:16px;">Define cualquier ejercicio clínico (miembro inferior, superior o tronco).</p>
+      <form id="form-new-exercise" class="form-stack">
+        <label class="field">
+          <span>Nombre clínico del ejercicio *</span>
+          <input type="text" id="ne-name" class="input" required placeholder="Ej. Abducción de hombro con banda" />
+        </label>
+        <label class="field">
+          <span>Articulación principal</span>
+          <select id="ne-angle" class="input">
+            <option value="rodilla">Flexión de rodilla</option>
+            <option value="cadera">Flexión de cadera</option>
+            <option value="hombro">Elevación de hombro</option>
+            <option value="codo">Flexión de codo</option>
+            <option value="tronco">Inclinación del tronco</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Descripción breve (opcional)</span>
+          <input type="text" id="ne-desc" class="input" placeholder="Ej. Plano frontal, 3 series de 10 repeticiones" />
+        </label>
+        <div class="action-row end" style="margin-top:8px;">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-exercise">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Crear ejercicio</button>
+        </div>
+      </form>
     </div>
   </div>
 

@@ -10,11 +10,13 @@ from scipy.interpolate import CubicSpline
 
 from kinepose.pipeline.pose import LADO
 
-ANGULOS_FLEXION = {"rodilla", "cadera"}
+ANGULOS_FLEXION = {"rodilla", "cadera", "codo"}
 NOMBRES = {
     "rodilla": "Flexión de rodilla",
     "cadera": "Flexión de cadera",
     "tronco": "Inclinación del tronco",
+    "hombro": "Elevación de hombro",
+    "codo": "Flexión de codo",
     "muslo": "Inclinación del muslo",
     "pierna": "Inclinación de la pierna",
 }

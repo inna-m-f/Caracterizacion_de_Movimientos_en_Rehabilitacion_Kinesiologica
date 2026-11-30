@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from kinepose.config import VALID_VIDEO_EXTENSIONS
 from kinepose.pipeline.acquisition import cargar_video, estimar_movimiento_camara, verificar_protocolo_captura
 from kinepose.pipeline.runner import analizar_sesion_video
-from kinepose.schemas import JobStatus, SessionProcessRequest, SessionRecord
+from kinepose.schemas import JobStatus, SessionProcessRequest, SessionRecord, SessionUpdate
 
 router = APIRouter(prefix="/api", tags=["sessions"])
 
@@ -30,11 +30,32 @@ def get_session(request: Request, session_id: str):
     return session
 
 
+@router.patch("/sessions/{session_id}", response_model=SessionRecord)
+def update_session(request: Request, session_id: str, body: SessionUpdate):
+    repo = request.app.state.repo
+    if not repo.get_session(session_id):
+        raise HTTPException(status_code=404, detail="Sesión no encontrada")
+    if body.exercise_id and not repo.get_exercise(body.exercise_id):
+        raise HTTPException(status_code=404, detail="Ejercicio no encontrado")
+    return repo.update_session(session_id, exercise_id=body.exercise_id, recorded_date=body.recorded_date)
+
+
+@router.delete("/sessions/{session_id}", status_code=204)
+def delete_session(request: Request, session_id: str):
+    repo = request.app.state.repo
+    settings = request.app.state.settings
+    session = repo.get_session(session_id)
+    if not session:
+        raise HTTPException(status_code=404, detail="Sesión no encontrada")
+    repo.delete_session(session_id)
+    shutil.rmtree(settings.sessions_dir / session_id, ignore_errors=True)
+
+
 @router.post("/sessions/upload", response_model=SessionRecord, status_code=201)
 async def upload_session_video(
     request: Request,
     patient_id: str = Form(...),
-    exercise_id: str = Form("sentadilla"),
+    exercise_id: str = Form("auto"),
     recorded_date: str = Form(default_factory=lambda: date.today().isoformat()),
     file: UploadFile = File(...),
 ):
@@ -44,7 +65,7 @@ async def upload_session_video(
     patient = repo.get_patient(patient_id)
     if not patient:
         raise HTTPException(status_code=404, detail="Paciente no encontrado")
-    if not repo.get_exercise(exercise_id):
+    if exercise_id != "auto" and not repo.get_exercise(exercise_id):
         raise HTTPException(status_code=404, detail="Ejercicio no encontrado")
 
     orig_name = file.filename or "video.mp4"
@@ -86,7 +107,7 @@ async def upload_session_video(
 def create_session_from_sample(
     request: Request,
     patient_id: str = Form(...),
-    exercise_id: str = Form("sentadilla"),
+    exercise_id: str = Form("auto"),
     sample_name: str = Form("sentadilla_sesion1.mp4"),
     recorded_date: str = Form(default_factory=lambda: date.today().isoformat()),
 ):
@@ -135,10 +156,11 @@ def process_session(request: Request, session_id: str, body: SessionProcessReque
     session = repo.get_session(session_id)
     if not session:
         raise HTTPException(status_code=404, detail="Sesión no encontrada")
-    exercise = repo.get_exercise(session.exercise_id)
+    is_auto = session.exercise_id == "auto"
+    exercise = None if is_auto else repo.get_exercise(session.exercise_id)
 
-    primary_angle = body.primary_angle or (exercise.primary_angle if exercise else "rodilla")
-    extra_angles = body.extra_angles or (exercise.extra_angles if exercise else ["cadera", "tronco"])
+    primary_angle = body.primary_angle or ("auto" if is_auto else (exercise.primary_angle if exercise else "auto"))
+    extra_angles = body.extra_angles or (None if is_auto else (exercise.extra_angles if exercise else None))
     rotation = body.rotation or (exercise.default_rotation if exercise else None)
 
     if body.checklist is not None:
@@ -162,14 +184,24 @@ def process_session(request: Request, session_id: str, body: SessionProcessReque
                 stabilize_mode=body.stabilize_mode,
                 stabilize_cfg=settings.stabilization,
                 segmentation_preset=body.segmentation_preset,
-                exercise_label=exercise.name if exercise else session.exercise_id,
+                exercise_label=exercise.name if exercise else None,
                 render_video=True,
                 progress_cb=progress_cb,
             )
             arts = reporte["artefactos"]
+            resolved_ex_id = session.exercise_id
+            if is_auto:
+                auto_cls = reporte.get("clasificacion_automatica") or {}
+                sug_id = auto_cls.get("suggested_exercise_id", "sin_clasificar")
+                sug_name = auto_cls.get("suggested_exercise_name", "Sin clasificar")
+                sug_ang = auto_cls.get("primary_angle", "rodilla")
+                repo.ensure_exercise(sug_id, sug_name, primary_angle=sug_ang, verified=False)
+                resolved_ex_id = sug_id
+
             repo.update_session_status(
                 session_id,
                 status="completed",
+                exercise_id=resolved_ex_id,
                 stabilized_video_path=arts.get("video_estabilizado_mp4"),
                 annotated_video_path=arts.get("video_anotado_mp4"),
                 plot_path=arts.get("grafico_png"),

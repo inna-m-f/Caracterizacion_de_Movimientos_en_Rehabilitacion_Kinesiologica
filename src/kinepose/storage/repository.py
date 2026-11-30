@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import uuid
 from datetime import datetime
@@ -10,6 +11,7 @@ from typing import Any
 
 from kinepose.schemas import (
     ComparisonRecord,
+    ExerciseCreate,
     ExerciseDefinition,
     ExerciseUpdate,
     PatientCreate,
@@ -19,58 +21,76 @@ from kinepose.schemas import (
 
 DEFAULT_EXERCISES: list[ExerciseDefinition] = [
     ExerciseDefinition(
+        id="auto",
+        name="Detección automática",
+        tentative_label="Automático",
+        verified_by_kinesiologist=True,
+        primary_angle="auto",
+        extra_angles=["rodilla", "cadera", "tronco", "hombro", "codo"],
+        description="El sistema analiza la cinemática del video y clasifica automáticamente el ejercicio.",
+    ),
+    ExerciseDefinition(
         id="sentadilla",
-        name="Sentadilla",
+        name="Sentadilla / Flexión de rodilla",
         tentative_label="Sentadilla",
         verified_by_kinesiologist=True,
         primary_angle="rodilla",
         extra_angles=["cadera", "tronco"],
-        description="Flexión bilateral de rodilla y cadera en plano sagital.",
+        description="Flexión bilateral de rodilla y cadera en postura de pie.",
     ),
     ExerciseDefinition(
-        id="movimiento_1",
-        name="Movimiento 1 (pendiente de validar)",
-        tentative_label="Movimiento 1 (tentativo)",
+        id="flexion_rodilla",
+        name="Flexión / extensión de rodilla",
+        tentative_label="Flexión de rodilla",
+        verified_by_kinesiologist=True,
+        primary_angle="rodilla",
+        extra_angles=["cadera", "tronco"],
+        description="Movilidad articular focalizada en rodilla.",
+    ),
+    ExerciseDefinition(
+        id="flexion_cadera",
+        name="Elevación / flexión de cadera",
+        tentative_label="Flexión de cadera",
+        verified_by_kinesiologist=True,
+        primary_angle="cadera",
+        extra_angles=["rodilla", "tronco"],
+        description="Elevación de miembro inferior o flexión de cadera.",
+    ),
+    ExerciseDefinition(
+        id="elevacion_hombro",
+        name="Elevación / abducción de hombro",
+        tentative_label="Elevación de hombro",
+        verified_by_kinesiologist=True,
+        primary_angle="hombro",
+        extra_angles=["codo", "tronco"],
+        description="Rehabilitación de miembro superior con foco en rango de hombro.",
+    ),
+    ExerciseDefinition(
+        id="flexion_codo",
+        name="Flexión / extensión de codo",
+        tentative_label="Flexión de codo",
+        verified_by_kinesiologist=True,
+        primary_angle="codo",
+        extra_angles=["hombro", "tronco"],
+        description="Movilidad de articulación de codo.",
+    ),
+    ExerciseDefinition(
+        id="inclinacion_tronco",
+        name="Control / inclinación de tronco",
+        tentative_label="Inclinación de tronco",
+        verified_by_kinesiologist=True,
+        primary_angle="tronco",
+        extra_angles=["cadera", "rodilla"],
+        description="Control postural y flexo-extensión de tronco.",
+    ),
+    ExerciseDefinition(
+        id="sin_clasificar",
+        name="Sin clasificar (revisar)",
+        tentative_label="Sin clasificar",
         verified_by_kinesiologist=False,
         primary_angle="rodilla",
         extra_angles=["cadera", "tronco"],
-        description="Etiqueta provisional asignada por carpeta; confirmar con el kinesiólogo.",
-    ),
-    ExerciseDefinition(
-        id="movimiento_2",
-        name="Movimiento 2 (pendiente de validar)",
-        tentative_label="Movimiento 2 (tentativo)",
-        verified_by_kinesiologist=False,
-        primary_angle="rodilla",
-        extra_angles=["cadera", "tronco"],
-        description="Etiqueta provisional asignada por carpeta; confirmar con el kinesiólogo.",
-    ),
-    ExerciseDefinition(
-        id="movimiento_3",
-        name="Movimiento 3 (pendiente de validar)",
-        tentative_label="Movimiento 3 (tentativo)",
-        verified_by_kinesiologist=False,
-        primary_angle="rodilla",
-        extra_angles=["cadera", "tronco"],
-        description="Etiqueta provisional asignada por carpeta; confirmar con el kinesiólogo.",
-    ),
-    ExerciseDefinition(
-        id="movimiento_4",
-        name="Movimiento 4 · Aro frontal (tentativo)",
-        tentative_label="Aro frontal (tentativo)",
-        verified_by_kinesiologist=False,
-        primary_angle="rodilla",
-        extra_angles=["cadera", "tronco"],
-        description="Nombre puesto manualmente al revisar video; confirmar con el kinesiólogo.",
-    ),
-    ExerciseDefinition(
-        id="movimiento_5",
-        name="Movimiento 5 · Balón lateral (tentativo)",
-        tentative_label="Balón lateral (tentativo)",
-        verified_by_kinesiologist=False,
-        primary_angle="rodilla",
-        extra_angles=["cadera", "tronco"],
-        description="Nombre puesto manualmente al revisar video; confirmar con el kinesiólogo.",
+        description="Movimiento pendiente de clasificación por el kinesiólogo.",
     ),
 ]
 
@@ -168,26 +188,24 @@ class KinePoseRepository:
 
     def _seed_defaults(self) -> None:
         with self._connect() as conn:
-            ex_count = conn.execute("SELECT COUNT(*) FROM exercises").fetchone()[0]
-            if ex_count == 0:
-                for ex in DEFAULT_EXERCISES:
-                    conn.execute(
-                        """
-                        INSERT INTO exercises (id, name, tentative_label, verified_by_kinesiologist,
-                                               primary_angle, extra_angles_json, default_rotation, description)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            ex.id,
-                            ex.name,
-                            ex.tentative_label,
-                            1 if ex.verified_by_kinesiologist else 0,
-                            ex.primary_angle,
-                            json.dumps(ex.extra_angles),
-                            ex.default_rotation,
-                            ex.description,
-                        ),
-                    )
+            for ex in DEFAULT_EXERCISES:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO exercises (id, name, tentative_label, verified_by_kinesiologist,
+                                           primary_angle, extra_angles_json, default_rotation, description)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        ex.id,
+                        ex.name,
+                        ex.tentative_label,
+                        1 if ex.verified_by_kinesiologist else 0,
+                        ex.primary_angle,
+                        json.dumps(ex.extra_angles),
+                        ex.default_rotation,
+                        ex.description,
+                    ),
+                )
             p_count = conn.execute("SELECT COUNT(*) FROM patients").fetchone()[0]
             if p_count == 0:
                 for idx, pat in enumerate(DEFAULT_PATIENTS, start=1):
@@ -269,13 +287,65 @@ class KinePoseRepository:
     # ------------------------------------------------------------------
     def list_exercises(self) -> list[ExerciseDefinition]:
         with self._connect() as conn:
-            rows = conn.execute("SELECT * FROM exercises ORDER BY id").fetchall()
+            rows = conn.execute("SELECT * FROM exercises WHERE id != 'auto' ORDER BY name").fetchall()
         return [self._row_to_exercise(dict(r)) for r in rows]
 
     def get_exercise(self, exercise_id: str) -> ExerciseDefinition | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM exercises WHERE id = ?", (exercise_id,)).fetchone()
         return self._row_to_exercise(dict(row)) if row else None
+
+    def create_exercise(self, payload: ExerciseCreate) -> ExerciseDefinition:
+        slug = re.sub(r"[^a-z0-9]+", "_", payload.name.strip().lower()).strip("_")[:36] or "ejercicio"
+        ex_id = slug
+        if self.get_exercise(ex_id):
+            ex_id = f"{slug}_{uuid.uuid4().hex[:4]}"
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO exercises (id, name, tentative_label, verified_by_kinesiologist,
+                                       primary_angle, extra_angles_json, default_rotation, description)
+                VALUES (?, ?, ?, ?, ?, ?, NULL, ?)
+                """,
+                (
+                    ex_id,
+                    payload.name.strip(),
+                    payload.name.strip(),
+                    1 if payload.verified_by_kinesiologist else 0,
+                    payload.primary_angle,
+                    json.dumps(payload.extra_angles),
+                    payload.description.strip(),
+                ),
+            )
+        return self.get_exercise(ex_id)  # type: ignore[return-value]
+
+    def ensure_exercise(
+        self,
+        exercise_id: str,
+        name: str,
+        primary_angle: str = "rodilla",
+        verified: bool = False,
+    ) -> ExerciseDefinition:
+        existing = self.get_exercise(exercise_id)
+        if existing:
+            return existing
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO exercises (id, name, tentative_label, verified_by_kinesiologist,
+                                       primary_angle, extra_angles_json, default_rotation, description)
+                VALUES (?, ?, ?, ?, ?, ?, NULL, '')
+                """,
+                (
+                    exercise_id,
+                    name,
+                    name,
+                    1 if verified else 0,
+                    primary_angle,
+                    json.dumps([a for a in ("rodilla", "cadera", "tronco", "hombro", "codo") if a != primary_angle][:2]),
+                ),
+            )
+        return self.get_exercise(exercise_id)  # type: ignore[return-value]
 
     def update_exercise(self, exercise_id: str, patch: ExerciseUpdate) -> ExerciseDefinition | None:
         current = self.get_exercise(exercise_id)
@@ -364,6 +434,7 @@ class KinePoseRepository:
         session_id: str,
         *,
         status: str,
+        exercise_id: str | None = None,
         error_message: str | None = None,
         checklist: dict | None = None,
         stabilized_video_path: str | None = None,
@@ -375,6 +446,9 @@ class KinePoseRepository:
     ) -> SessionRecord | None:
         fields = ["status = ?", "error_message = ?"]
         values: list[Any] = [status, error_message]
+        if exercise_id is not None:
+            fields.append("exercise_id = ?")
+            values.append(exercise_id)
         if checklist is not None:
             fields.append("checklist_json = ?")
             values.append(json.dumps(checklist))
@@ -401,6 +475,33 @@ class KinePoseRepository:
         with self._connect() as conn:
             conn.execute(f"UPDATE sessions SET {', '.join(fields)} WHERE id = ?", values)
         return self.get_session(session_id)
+
+    def update_session(
+        self,
+        session_id: str,
+        *,
+        exercise_id: str | None = None,
+        recorded_date: str | None = None,
+    ) -> SessionRecord | None:
+        fields: list[str] = []
+        values: list[Any] = []
+        if exercise_id is not None:
+            fields.append("exercise_id = ?")
+            values.append(exercise_id)
+        if recorded_date is not None:
+            fields.append("recorded_date = ?")
+            values.append(recorded_date)
+        if not fields:
+            return self.get_session(session_id)
+        values.append(session_id)
+        with self._connect() as conn:
+            conn.execute(f"UPDATE sessions SET {', '.join(fields)} WHERE id = ?", values)
+        return self.get_session(session_id)
+
+    def delete_session(self, session_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+        return cur.rowcount > 0
 
     def get_session(self, session_id: str) -> SessionRecord | None:
         with self._connect() as conn:

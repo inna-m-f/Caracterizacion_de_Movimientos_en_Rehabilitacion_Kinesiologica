@@ -21,6 +21,8 @@ const state = {
 const ANGLE_NAMES = {
   rodilla: "Flexión de rodilla",
   cadera: "Flexión de cadera",
+  hombro: "Elevación de hombro",
+  codo: "Flexión de codo",
   tronco: "Inclinación del tronco",
   muslo: "Inclinación del muslo",
   pierna: "Inclinación de la pierna",
@@ -140,8 +142,9 @@ function populateSelects() {
       return `<option value="${e.id}">${esc(e.name)}${needsTag ? " (tentativo)" : ""}</option>`;
     })
     .join("");
-  $("#ns-exercise").innerHTML = exOpts;
-  $("#portal-exercise").innerHTML = exOpts;
+  const autoOpt = `<option value="auto" selected>Detección automática (recomendado)</option>`;
+  $("#ns-exercise").innerHTML = autoOpt + exOpts;
+  $("#portal-exercise").innerHTML = autoOpt + exOpts;
 }
 
 async function setGlobalPatient(patientId) {
@@ -365,12 +368,32 @@ async function openSessionDetailModal(sessionId) {
       </div>`
     : "";
 
+  const autoCls = m.clasificacion_automatica;
+  const autoBanner = autoCls
+    ? `<div class="summary-banner" style="margin-bottom:14px;">
+        <strong>Clasificación biomecánica (${autoCls.confidence_pct}% confianza):</strong> ${esc(autoCls.suggested_exercise_name)} · ${esc(autoCls.reason)}
+      </div>`
+    : "";
+
+  const exSelectOpts = state.exercises
+    .map((e) => `<option value="${e.id}" ${e.id === s.exercise_id ? "selected" : ""}>${esc(e.name)}</option>`)
+    .join("");
+
   $("#modal-session-body").innerHTML = `
+    ${autoBanner}
     <div class="kpi-strip">
       <div class="kpi-box"><div class="kpi-label">ROM principal</div><div class="kpi-value num">${m.rom_principal_deg ?? "--"}°</div></div>
       <div class="kpi-box"><div class="kpi-label">Ángulo máx. clínico</div><div class="kpi-value num">${m.angulo_max_clinico_deg ?? "--"}°</div></div>
       <div class="kpi-box"><div class="kpi-label">Repeticiones</div><div class="kpi-value num">${reps.length}</div></div>
       <div class="kpi-box"><div class="kpi-label">Estabilización</div><div class="kpi-value" style="font-size:14px;margin-top:6px;">${s.stabilization?.applied ? `Aplicada (-${s.stabilization.reduction_pct}%)` : "No requerida"}</div></div>
+    </div>
+
+    <div class="action-row" style="justify-content:space-between;margin-bottom:14px;">
+      <div class="action-row">
+        <select id="detail-ex-select" class="input input-sm">${exSelectOpts}</select>
+        <button class="btn btn-secondary btn-sm" id="btn-reassign-ex">Actualizar ejercicio</button>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="btn-delete-session" style="color:var(--danger);">Eliminar sesión</button>
     </div>
 
     <div class="tabs" id="detail-tabs">
@@ -392,6 +415,28 @@ async function openSessionDetailModal(sessionId) {
     </div>
     <div class="tab-pane" data-pane="reps">${repsTable}</div>
   `;
+
+  $("#btn-reassign-ex").addEventListener("click", async () => {
+    try {
+      await api.updateSession(s.id, { exercise_id: $("#detail-ex-select").value });
+      toast("Ejercicio actualizado en la sesión");
+      await refreshData();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  $("#btn-delete-session").addEventListener("click", async () => {
+    if (!window.confirm("¿Eliminar esta sesión y sus archivos procesados?")) return;
+    try {
+      await api.deleteSession(s.id);
+      $("#modal-session").classList.add("hidden");
+      toast("Sesión eliminada");
+      await refreshData();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
 
   $("#detail-tabs").querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -562,8 +607,23 @@ async function refreshComparatorSelectors() {
   $("#cmp-act").innerHTML = opts || `<option value="">Sin sesiones analizadas</option>`;
 
   if (sessions.length >= 2) {
-    $("#cmp-ref").value = sessions[sessions.length - 1].id;
-    $("#cmp-act").value = sessions[0].id;
+    // Preferir automáticamente dos sesiones del mismo ejercicio para evitar comparaciones cruzadas
+    let chosenRef = sessions[sessions.length - 1];
+    let chosenAct = sessions[0];
+    const byEx = new Map();
+    for (const s of sessions) {
+      if (!byEx.has(s.exercise_id)) byEx.set(s.exercise_id, []);
+      byEx.get(s.exercise_id).push(s);
+    }
+    for (const group of byEx.values()) {
+      if (group.length >= 2) {
+        chosenAct = group[0];
+        chosenRef = group[group.length - 1];
+        break;
+      }
+    }
+    $("#cmp-ref").value = chosenRef.id;
+    $("#cmp-act").value = chosenAct.id;
   }
   updateRepSelectors();
 }
@@ -867,9 +927,31 @@ async function init() {
 
   // Modales
   $("#btn-open-new-patient").addEventListener("click", () => $("#modal-patient").classList.remove("hidden"));
+  $("#btn-open-new-exercise").addEventListener("click", () => $("#modal-exercise").classList.remove("hidden"));
   $$("[data-close-modal]").forEach((el) =>
     el.addEventListener("click", () => $(`#${el.dataset.closeModal}`).classList.add("hidden"))
   );
+
+  $("#form-new-exercise").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const ang = $("#ne-angle").value;
+      const extras = ["rodilla", "cadera", "hombro", "codo", "tronco"].filter((a) => a !== ang).slice(0, 2);
+      const created = await api.createExercise({
+        name: $("#ne-name").value.trim(),
+        primary_angle: ang,
+        extra_angles: extras,
+        verified_by_kinesiologist: true,
+        description: $("#ne-desc").value.trim(),
+      });
+      $("#modal-exercise").classList.add("hidden");
+      e.target.reset();
+      toast(`Ejercicio "${created.name}" creado`);
+      await refreshData();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
 
   $("#form-new-patient").addEventListener("submit", async (e) => {
     e.preventDefault();

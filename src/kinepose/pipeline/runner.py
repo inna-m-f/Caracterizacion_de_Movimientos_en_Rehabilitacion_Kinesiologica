@@ -26,6 +26,7 @@ from kinepose.pipeline.comparator import (
     metricas_promedio,
     sesion_como_repeticion_unica,
 )
+from kinepose.pipeline.exercise_classifier import clasificar_ejercicio_automatico
 from kinepose.pipeline.pose import (
     calcular_angulos_articulares,
     estimar_pose_video,
@@ -51,7 +52,7 @@ def analizar_sesion_video(
     video_path: str | Path,
     output_dir: str | Path,
     *,
-    primary_angle: str = "rodilla",
+    primary_angle: str = "auto",
     extra_angles: list[str] | None = None,
     side: str | None = None,
     rotation: str | None = None,
@@ -64,12 +65,11 @@ def analizar_sesion_video(
     render_video: bool = True,
     progress_cb: Callable[[str, int, str], None] | None = None,
 ) -> dict:
-    """Ejecuta el pipeline completo sobre un video y guarda series, gráficos, silueta PDI y reporte JSON."""
+    """Ejecuta el pipeline completo sobre un video, incluyendo clasificación biomecánica automática."""
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     in_path = Path(video_path)
     nombre = in_path.stem
-    extras = [a for a in (extra_angles or ["cadera", "tronco"]) if a != primary_angle]
 
     def _emit(stage: str, pct: int, msg: str) -> None:
         if progress_cb:
@@ -119,7 +119,7 @@ def analizar_sesion_video(
         video_para_pose,
         rotacion=rotation,
         modo_estatico=static_mode,
-        progress_cb=lambda p: _emit("pose", 48 + int(p * 0.32), "Estimando pose cuadro a cuadro..."),
+        progress_cb=lambda p: _emit("pose", 48 + int(p * 0.30), "Estimando pose cuadro a cuadro..."),
     )
     lm, fps = r_pose["landmarks"], float(r_pose["fps"])
     lado = side or lado_mas_visible(lm)
@@ -128,15 +128,25 @@ def analizar_sesion_video(
     lm_val[~validos, :, 3] = 0.0
     ang = calcular_angulos_articulares(lm_val, lado)
 
-    # 5. M4 — Seguimiento temporal, suavizado y repeticiones
-    _emit("tracking", 82, "Suavizando curvas angulares y detectando repeticiones...")
-    angulos_objetivo = [primary_angle] + extras
-    series = {k: suavizar_senales_temporales(ang[k], fps) for k in angulos_objetivo if k in ang}
-    reps = detectar_repeticiones(series[primary_angle], fps, "valle", prominence)
-    jitter_crudo = medir_jitter_angular(ang[primary_angle])
-    jitter_suav = medir_jitter_angular(series[primary_angle])
+    # 4.5 Clasificación biomecánica automática del ejercicio
+    _emit("tracking", 80, "Clasificando patrón de movimiento y suavizando curvas...")
+    auto_cls = clasificar_ejercicio_automatico(lm_val, ang, fps, lado)
+    resolved_primary = auto_cls["primary_angle"] if primary_angle in ("auto", None, "") else primary_angle
+    if resolved_primary not in ang:
+        resolved_primary = "rodilla"
+    base_extras = extra_angles if extra_angles is not None else ["cadera", "tronco", "hombro", "codo"]
+    extras = [a for a in base_extras if a != resolved_primary and a in ang]
+    resolved_label = exercise_label or auto_cls["suggested_exercise_name"]
 
-    clin_principal = a_clinico(primary_angle, series[primary_angle])
+    # 5. M4 — Seguimiento temporal, suavizado y repeticiones
+    angulos_objetivo = [resolved_primary] + extras
+    series = {k: suavizar_senales_temporales(ang[k], fps) for k in angulos_objetivo if k in ang}
+    tipo_pico = "pico" if resolved_primary in ("hombro", "tronco") else "valle"
+    reps = detectar_repeticiones(series[resolved_primary], fps, tipo_pico, prominence)
+    jitter_crudo = medir_jitter_angular(ang[resolved_primary])
+    jitter_suav = medir_jitter_angular(series[resolved_primary])
+
+    clin_principal = a_clinico(resolved_primary, series[resolved_primary])
     valid_clin = clin_principal[~np.isnan(clin_principal)]
     rom_global = float(np.max(valid_clin) - np.min(valid_clin)) if len(valid_clin) else 0.0
     max_clin = float(np.max(valid_clin)) if len(valid_clin) else 0.0
@@ -146,19 +156,19 @@ def analizar_sesion_video(
         series_path,
         landmarks=lm_val,
         fps=fps,
-        crudo=ang[primary_angle],
+        crudo=ang[resolved_primary],
         **series,
     )
 
     # 6. Visualización
     _emit("rendering", 88, "Generando gráficos y video anotado...")
     plot_path = generar_grafico_angulos(
-        ang[primary_angle],
+        ang[resolved_primary],
         series,
         reps,
         fps,
-        primary_angle,
-        f"{exercise_label or nombre} · lado {lado} · {len(reps)} repeticiones",
+        resolved_primary,
+        f"{resolved_label} · lado {lado} · {len(reps)} repeticiones",
         out_dir / f"{nombre}_angulos.png",
     )
 
@@ -170,11 +180,11 @@ def analizar_sesion_video(
             series,
             reps,
             lado,
-            primary_angle,
+            resolved_primary,
             out_dir / f"{nombre}_anotado.mp4",
             fps,
             r_pose["tam"],
-            titulo=exercise_label or nombre,
+            titulo=resolved_label,
         )
 
     reporte = {
@@ -184,6 +194,7 @@ def analizar_sesion_video(
         "camara": camara,
         "estabilizacion": stab_info,
         "segmentacion_pdi": seg_metrics,
+        "clasificacion_automatica": auto_cls,
         "lado": lado,
         "rotacion": rotation,
         "modo_estatico": static_mode,
@@ -191,7 +202,7 @@ def analizar_sesion_video(
         "cuadros_descartados_por_anatomia_pct": round(float(np.mean(~validos) * 100.0), 2),
         "jitter_crudo_deg": round(jitter_crudo, 3),
         "jitter_suavizado_deg": round(jitter_suav, 3),
-        "angulo_principal": primary_angle,
+        "angulo_principal": resolved_primary,
         "rom_principal_deg": round(rom_global, 2),
         "angulo_max_clinico_deg": round(max_clin, 2),
         "repeticiones": reps,

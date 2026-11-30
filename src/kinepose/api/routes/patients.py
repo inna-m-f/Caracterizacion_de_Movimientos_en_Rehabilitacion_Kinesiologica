@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Request
 
-from kinepose.schemas import ExerciseDefinition, ExerciseUpdate, PatientCreate, PatientRecord
+from kinepose.schemas import ExerciseCreate, ExerciseDefinition, ExerciseUpdate, PatientCreate, PatientRecord
 
 router = APIRouter(prefix="/api", tags=["patients"])
 
@@ -58,6 +58,11 @@ def get_patient_history(request: Request, patient_id: str):
 @router.get("/exercises", response_model=list[ExerciseDefinition])
 def list_exercises(request: Request):
     return request.app.state.repo.list_exercises()
+
+
+@router.post("/exercises", response_model=ExerciseDefinition, status_code=201)
+def create_exercise(request: Request, payload: ExerciseCreate):
+    return request.app.state.repo.create_exercise(payload)
 
 
 @router.patch("/exercises/{exercise_id}", response_model=ExerciseDefinition)

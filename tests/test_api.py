@@ -48,14 +48,65 @@ def test_patients_and_exercises_crud(tmp_path: Path):
     assert hist.json()["patient"]["first_name"] == "Camila"
 
     exs = client.get("/api/exercises").json()
-    assert any(e["id"] == "movimiento_4" and not e["verified_by_kinesiologist"] for e in exs)
+    assert any(e["id"] == "elevacion_hombro" for e in exs)
+    assert any(e["id"] == "sentadilla" for e in exs)
+
+    new_ex = client.post(
+        "/api/exercises",
+        json={
+            "name": "Abducción de hombro con banda",
+            "primary_angle": "hombro",
+            "extra_angles": ["codo", "tronco"],
+            "description": "Plano frontal",
+        },
+    )
+    assert new_ex.status_code == 201
+    ex_id = new_ex.json()["id"]
+    assert new_ex.json()["primary_angle"] == "hombro"
 
     upd = client.patch(
-        "/api/exercises/movimiento_4",
-        json={"name": "Sentadilla con aro", "verified_by_kinesiologist": True},
+        f"/api/exercises/{ex_id}",
+        json={"name": "Abducción de hombro validada", "verified_by_kinesiologist": True},
     )
     assert upd.status_code == 200
     assert upd.json()["verified_by_kinesiologist"] is True
+
+
+def test_auto_exercise_classifier_lower_and_upper_limb():
+    import numpy as np
+    from kinepose.pipeline.exercise_classifier import clasificar_ejercicio_automatico
+
+    t = np.linspace(0, 2 * np.pi, 90)
+    lm = np.zeros((90, 33, 4), dtype=np.float32)
+    lm[:, :, 3] = 0.95
+    # Persona de pie (cadera debajo de hombro en Y)
+    lm[:, 11, :2] = [100, 100]
+    lm[:, 12, :2] = [120, 100]
+    lm[:, 23, :2] = [100, 220]
+
+    # Caso 1: Sentadilla (gran ROM en rodilla y cadera)
+    ang_squat = {
+        "rodilla": 170 - 80 * (0.5 - 0.5 * np.cos(t)),
+        "cadera": 170 - 65 * (0.5 - 0.5 * np.cos(t)),
+        "tronco": 15 + 10 * (0.5 - 0.5 * np.cos(t)),
+        "hombro": np.full(90, 20.0),
+        "codo": np.full(90, 170.0),
+    }
+    res1 = clasificar_ejercicio_automatico(lm, ang_squat, 30.0, "izq")
+    assert res1["suggested_exercise_id"] == "sentadilla"
+    assert res1["primary_angle"] == "rodilla"
+
+    # Caso 2: Elevación de hombro (tren superior)
+    ang_shoulder = {
+        "rodilla": np.full(90, 175.0),
+        "cadera": np.full(90, 175.0),
+        "tronco": np.full(90, 5.0),
+        "hombro": 20 + 110 * (0.5 - 0.5 * np.cos(t)),
+        "codo": np.full(90, 170.0),
+    }
+    res2 = clasificar_ejercicio_automatico(lm, ang_shoulder, 30.0, "izq")
+    assert res2["suggested_exercise_id"] == "elevacion_hombro"
+    assert res2["primary_angle"] == "hombro"
 
 
 def test_job_manager_completed_only_after_fn_returns():

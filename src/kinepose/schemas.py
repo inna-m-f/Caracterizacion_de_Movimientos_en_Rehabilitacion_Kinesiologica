@@ -34,12 +34,25 @@ class ExerciseDefinition(BaseModel):
     description: str = ""
 
 
+class ExerciseCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    primary_angle: str = Field(default="rodilla")
+    extra_angles: list[str] = Field(default_factory=lambda: ["cadera", "tronco"])
+    verified_by_kinesiologist: bool = True
+    description: str = Field(default="", max_length=500)
+
+
 class ExerciseUpdate(BaseModel):
     name: str | None = None
     primary_angle: str | None = None
     extra_angles: list[str] | None = None
     verified_by_kinesiologist: bool | None = None
     description: str | None = None
+
+
+class SessionUpdate(BaseModel):
+    exercise_id: str | None = None
+    recorded_date: str | None = None
 
 
 class ProtocolChecklist(BaseModel):
