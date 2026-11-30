@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Datos locales y salidas pesadas (videos, BD local, resultados)
+data/
+salida/
+resultados/
+comparacion/
+*.db
+*.sqlite3
+
+# Notebooks / IDE / OS
+.ipynb_checkpoints/
+.vscode/
+.DS_Store
+Thumbs.db

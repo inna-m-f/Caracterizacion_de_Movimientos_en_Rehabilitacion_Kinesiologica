@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kinepose"
+version = "0.3.0"
+description = "Sistema de caracterización de movimientos en rehabilitación kinesiológica mediante PDI y visión por computador"
+readme = "README.md"
+requires-python = ">=3.9,<3.13"
+dependencies = [
+    "mediapipe==0.10.21",
+    "opencv-python>=4.8",
+    "numpy<2",
+    "scipy>=1.10",
+    "matplotlib>=3.7",
+    "pillow>=10",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.7",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+kinepose = "kinepose.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

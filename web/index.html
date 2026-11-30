@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KinePose · Plataforma Clínica de Análisis de Movimiento</title>
+  <meta name="description" content="Sistema de caracterización y comparación de movimientos en rehabilitación kinesiológica mediante PDI y visión por computador." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/styles/tokens.css" />
+  <link rel="stylesheet" href="/static/styles/app.css" />
+</head>
+<body>
+  <div id="app-shell" class="app-shell">
+    <!-- Navegación lateral (Perfil Kinesiólogo) -->
+    <aside class="sidebar" aria-label="Navegación clínica">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="5" r="2.2" />
+            <path d="M12 8v5l-3.5 5.5" />
+            <path d="M12 13l3.5 5.5" />
+            <path d="M7.5 11.5L12 9.5l4.5 2" />
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">KinePose</div>
+          <div class="brand-sub">Análisis Kinesiológico</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="nav-section-label">Evaluación clínica</div>
+        <nav class="nav-list">
+          <button class="nav-item active" data-view="patients">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>Pacientes</span>
+          </button>
+          <button class="nav-item" data-view="new-session">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+            <span>Nueva sesión</span>
+          </button>
+          <button class="nav-item" data-view="comparator">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            <span>Comparador</span>
+          </button>
+          <button class="nav-item" data-view="exercises">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+            <span>Catálogo de ejercicios</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="profile-chip">
+          <div class="avatar">KL</div>
+          <div>
+            <div class="profile-name">Evaluador Clínico</div>
+            <div class="profile-role">KinePose Local · v0.3</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Área de trabajo -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="breadcrumb" id="topbar-breadcrumb">
+            <span>KinePose</span>
+            <span>/</span>
+            <strong>Pacientes</strong>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="active-patient-pill">
+            <span>Paciente activo:</span>
+            <select id="global-patient-select" class="input input-sm" aria-label="Paciente activo"></select>
+          </div>
+          <div class="role-switch" role="tablist" aria-label="Perfil de usuario">
+            <button class="role-btn active" data-role="clinician" role="tab" aria-selected="true">Kinesiólogo</button>
+            <button class="role-btn" data-role="patient" role="tab" aria-selected="false">Portal Paciente</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="main-content">
+        <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+        <!-- ================= VISTA 1: PACIENTES ================= -->
+        <section id="view-patients" class="view active">
+          <div class="view-header">
+            <div>
+              <h1>Pacientes e historial clínico</h1>
+              <p class="subtitle">Revisa la evolución del rango de movimiento (ROM), inspecciona sesiones individuales y lanza comparaciones entre fechas.</p>
+            </div>
+            <div class="header-actions">
+              <button class="btn btn-secondary" id="btn-open-new-patient">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>Nuevo paciente</span>
+              </button>
+              <button class="btn btn-primary" data-goto="new-session">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                <span>Registrar sesión</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="split-patients">
+            <div class="card">
+              <div class="search-wrap">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input type="search" id="patient-search" class="input" placeholder="Buscar por nombre o diagnóstico..." aria-label="Buscar paciente" />
+              </div>
+              <div class="filter-pills" id="status-filters">
+                <button class="pill active" data-status="all">Todos</button>
+                <button class="pill" data-status="mejorando">Mejorando</button>
+                <button class="pill" data-status="estable">Estable</button>
+                <button class="pill" data-status="revisar">Revisar</button>
+              </div>
+              <div id="patients-list" class="list-stack"></div>
+            </div>
+
+            <div class="card" id="patient-detail-card">
+              <div class="empty-state">
+                <h3>Selecciona un paciente</h3>
+                <p>Haz clic en un paciente de la lista izquierda para revisar su evolución y sesiones.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= VISTA 2: NUEVA SESIÓN ================= -->
+        <section id="view-new-session" class="view">
+          <div class="view-header">
+            <div>
+              <h1>Nueva sesión de evaluación</h1>
+              <p class="subtitle">Sigue los 3 pasos para subir un video, verificar el protocolo de captura y obtener las mediciones articulares.</p>
+            </div>
+          </div>
+
+          <div class="stepper" id="session-stepper">
+            <div class="step-card active" data-step="1">
+              <div class="step-num">1</div>
+              <div>
+                <div class="step-title">Paciente y configuración</div>
+                <div class="step-desc">Selecciona paciente, ejercicio y modo guiado</div>
+              </div>
+            </div>
+            <div class="step-card" data-step="2">
+              <div class="step-num">2</div>
+              <div>
+                <div class="step-title">Video y protocolo</div>
+                <div class="step-desc">Carga la grabación y verifica las condiciones</div>
+              </div>
+            </div>
+            <div class="step-card" data-step="3">
+              <div class="step-num">3</div>
+              <div>
+                <div class="step-title">Análisis y verificación</div>
+                <div class="step-desc">Estabilización, pose, silueta PDI y video anotado</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-asymmetric">
+            <div class="stack">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">1. Datos de la sesión</h2>
+                    <p class="card-subtitle">Sin parámetros técnicos complejos: el sistema ajusta el procesamiento automáticamente.</p>
+                  </div>
+                </div>
+                <div class="form-grid">
+                  <label class="field">
+                    <span>Paciente</span>
+                    <select id="ns-patient" class="input"></select>
+                  </label>
+                  <label class="field">
+                    <span>Ejercicio</span>
+                    <select id="ns-exercise" class="input"></select>
+                  </label>
+                  <label class="field">
+                    <span>Fecha de grabación</span>
+                    <input type="date" id="ns-date" class="input" />
+                  </label>
+                  <label class="field">
+                    <span>Estabilización de cámara</span>
+                    <select id="ns-stabilize" class="input">
+                      <option value="auto" selected>Automática (si se detecta movimiento)</option>
+                      <option value="always">Siempre estabilizar</option>
+                      <option value="off">Desactivada (trípode fijo)</option>
+                    </select>
+                  </label>
+                  <label class="field" style="grid-column: span 2;">
+                    <span>Condición de escena para segmentación PDI</span>
+                    <select id="ns-seg-preset" class="input">
+                      <option value="auto" selected>Automática (recomendado)</option>
+                      <option value="low_light">Iluminación baja o contraluz (realce adaptativo)</option>
+                      <option value="high_contrast">Fondo complejo (cierre morfológico reforzado)</option>
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">2. Cargar archivo de video</h2>
+                    <p class="card-subtitle">MP4, MOV o AVI · Ideal 30 FPS en plano ortogonal al ejercicio.</p>
+                  </div>
+                </div>
+                <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Seleccionar o arrastrar video">
+                  <input type="file" id="ns-file" accept=".mp4,.mov,.avi,video/*" hidden />
+                  <div class="dropzone-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  </div>
+                  <div class="dropzone-title" id="dropzone-title">Arrastra el video aquí o haz clic para seleccionarlo</div>
+                  <div class="dropzone-hint">El video se procesa localmente en tu equipo sin salir a terceros.</div>
+                </div>
+
+                <div class="action-row" style="margin-top: 16px;">
+                  <button class="btn btn-primary" id="btn-upload-process" disabled>Subir y analizar video</button>
+                  <button class="btn btn-secondary" id="btn-use-sample">Probar con video de ejemplo</button>
+                </div>
+
+                <div id="job-progress-card" class="progress-panel hidden">
+                  <div class="progress-head">
+                    <strong id="job-stage-label">Preparando análisis...</strong>
+                    <span id="job-pct-label" class="mono">0%</span>
+                  </div>
+                  <div class="progress-track">
+                    <div id="job-progress-bar" class="progress-fill" style="width: 0%"></div>
+                  </div>
+                  <div class="stage-dots">
+                    <span>M1 Protocolo</span>
+                    <span>Estabilización</span>
+                    <span>M2 PDI</span>
+                    <span>M3 Pose</span>
+                    <span>M4 Tracking</span>
+                    <span>Render</span>
+                  </div>
+                  <p id="job-message" class="card-subtitle" style="margin-top:8px;"></p>
+                </div>
+              </div>
+            </div>
+
+            <div class="stack">
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Protocolo de captura</h2>
+                    <p class="card-subtitle">Condiciones verificadas visualmente por el evaluador.</p>
+                  </div>
+                </div>
+                <div class="checklist">
+                  <label class="check-item"><input type="checkbox" id="chk-sagittal" checked /><div><strong>Plano ortogonal / sagital</strong><span>Paciente de perfil o alineado al plano anatómico del ejercicio.</span></div></label>
+                  <label class="check-item"><input type="checkbox" id="chk-fullbody" checked /><div><strong>Cuerpo completo visible</strong><span>Cabeza, tronco y pies dentro del encuadre durante toda la toma.</span></div></label>
+                  <label class="check-item"><input type="checkbox" id="chk-distance" checked /><div><strong>Distancia fija ~2,5 m sin gran angular</strong><span>Lente estándar a altura media de la articulación (~0,5–1,0 m).</span></div></label>
+                  <label class="check-item"><input type="checkbox" id="chk-bg" checked /><div><strong>Fondo despejado</strong><span>Sin personas cruzando detrás del paciente.</span></div></label>
+                  <label class="check-item"><input type="checkbox" id="chk-light" checked /><div><strong>Iluminación pareja</strong><span>Sin contraluces intensos que oculten la silueta.</span></div></label>
+                </div>
+              </div>
+
+              <div id="session-result-card" class="card hidden"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= VISTA 3: COMPARADOR ================= -->
+        <section id="view-comparator" class="view">
+          <div class="view-header">
+            <div>
+              <h1>Comparador inter-sesión</h1>
+              <p class="subtitle">Contrasta dos ejecuciones del mismo paciente con normalización temporal (0%–100%), esqueletos animados y alertas clínicas automáticas (&gt;10%).</p>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom: 20px;">
+            <div class="form-grid" style="grid-template-columns: 1fr 1.2fr 0.7fr 1.2fr 0.7fr auto; align-items: end;">
+              <label class="field">
+                <span>Paciente</span>
+                <select id="cmp-patient" class="input"></select>
+              </label>
+              <label class="field">
+                <span>Sesión base</span>
+                <select id="cmp-ref" class="input"></select>
+              </label>
+              <label class="field">
+                <span>Rep. base</span>
+                <select id="cmp-rep-ref" class="input"><option value="">Promedio</option></select>
+              </label>
+              <label class="field">
+                <span>Sesión actual</span>
+                <select id="cmp-act" class="input"></select>
+              </label>
+              <label class="field">
+                <span>Rep. actual</span>
+                <select id="cmp-rep-act" class="input"><option value="">Promedio</option></select>
+              </label>
+              <button class="btn btn-primary" id="btn-run-compare">Comparar</button>
+            </div>
+          </div>
+
+          <div id="comparison-empty" class="card">
+            <div class="empty-state">
+              <h3>Listo para comparar sesiones</h3>
+              <p>Selecciona un paciente con al menos dos sesiones procesadas y presiona <strong>Comparar</strong> para ver esqueletos animados, curvas y alertas.</p>
+            </div>
+          </div>
+
+          <div id="comparison-output" class="stack hidden">
+            <div class="summary-banner" id="cmp-summary"></div>
+
+            <div class="grid-asymmetric">
+              <!-- Visor biomecánico oscuro -->
+              <div class="bio-stage">
+                <div class="bio-stage-bar">
+                  <div class="segmented" role="group" aria-label="Modo del visor">
+                    <button class="seg-btn active" data-skel-mode="overlay">Superpuesto</button>
+                    <button class="seg-btn" data-skel-mode="side">Lado a lado</button>
+                    <button class="seg-btn" data-skel-mode="videos">Videos anotados</button>
+                  </div>
+                  <label class="guide-toggle">
+                    <input type="checkbox" id="cmp-show-guides" checked />
+                    <span>Mostrar líneas guía</span>
+                  </label>
+                </div>
+
+                <div id="cmp-skeleton-stage"></div>
+                <div id="cmp-videos-stage" class="grid-2 hidden" style="margin-top:8px;">
+                  <div>
+                    <div class="card-subtitle" style="color:var(--ref-color);margin-bottom:6px;" id="vid-ref-label">Sesión base</div>
+                    <video id="cmp-video-ref" class="media-video" controls muted playsinline></video>
+                  </div>
+                  <div>
+                    <div class="card-subtitle" style="color:var(--act-color);margin-bottom:6px;" id="vid-act-label">Sesión actual</div>
+                    <video id="cmp-video-act" class="media-video" controls muted playsinline></video>
+                  </div>
+                </div>
+
+                <div class="playback-bar" id="cmp-playback-bar">
+                  <button class="btn btn-primary btn-sm" id="btn-cmp-play">Reproducir</button>
+                  <input type="range" id="cmp-scrubber" min="0" max="100" step="5" value="50" aria-label="Instante del ciclo" />
+                  <span id="cmp-cycle-pct" class="mono" style="min-width:44px;text-align:right;">50%</span>
+                </div>
+
+                <div class="legend-row" style="color:var(--text-on-dark-muted);">
+                  <span><i class="dot dot-ref"></i> <span id="leg-ref">Sesión base</span></span>
+                  <span><i class="dot dot-act"></i> <span id="leg-act">Sesión actual</span></span>
+                </div>
+              </div>
+
+              <!-- Curva angular interactiva -->
+              <div class="card">
+                <div class="card-header">
+                  <div>
+                    <h2 class="card-title">Curva angular del ciclo (0%–100%)</h2>
+                    <p class="card-subtitle" id="cmp-dtw-caption">Alineamiento temporal DTW</p>
+                  </div>
+                  <select id="cmp-angle-select" class="input input-sm" aria-label="Articulación"></select>
+                </div>
+                <div id="cmp-curve-svg" class="svg-light-stage"></div>
+                <div class="legend-row">
+                  <span><i class="dot" style="background:var(--ref-color-light)"></i> Base</span>
+                  <span><i class="dot" style="background:var(--act-color-light)"></i> Actual</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="grid-asymmetric">
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">Métricas biomecánicas y alertas (&gt;10%)</h2>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Métrica</th>
+                        <th>Base</th>
+                        <th>Actual</th>
+                        <th>Diferencia</th>
+                        <th>Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody id="cmp-metrics-body"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">Observaciones clínicas</h2>
+                </div>
+                <textarea id="cmp-notes" class="input textarea" placeholder="Registra hallazgos clínicos, compensaciones posturales o indicaciones para la siguiente sesión..."></textarea>
+                <div class="action-row" style="margin-top: 14px;">
+                  <button class="btn btn-primary" id="btn-save-notes">Guardar nota</button>
+                  <button class="btn btn-secondary" id="btn-export-report">Exportar informe</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ================= VISTA 4: EJERCICIOS ================= -->
+        <section id="view-exercises" class="view">
+          <div class="view-header">
+            <div>
+              <h1>Catálogo de ejercicios</h1>
+              <p class="subtitle">Los ejercicios inferidos desde nombres de carpetas figuran como <strong>Pendiente de validar</strong> hasta que el kinesiólogo confirme su nombre clínico y articulación principal.</p>
+            </div>
+          </div>
+          <div id="exercises-grid" class="exercises-grid"></div>
+        </section>
+
+        <!-- ================= MODO PORTAL PACIENTE ================= -->
+        <section id="view-patient-portal" class="view">
+          <div class="portal-header">
+            <div>
+              <h1 id="portal-greeting">Mi Portal de Rehabilitación</h1>
+              <p class="subtitle">Consulta tu pauta de ejercicios, envía tus grabaciones desde casa y revisa tu avance sesión a sesión.</p>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="stack">
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">1. Ejercicios asignados</h2>
+                </div>
+                <div id="portal-routines" class="list-stack"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">2. Instrucciones rápidas de grabación</h2>
+                </div>
+                <div class="guide-step">
+                  <div class="guide-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></div>
+                  <div><strong>Apoya el celular fijo a ~2,5 m</strong><div class="card-subtitle">Usa un trípode o repisa firme sin modo gran angular.</div></div>
+                </div>
+                <div class="guide-step">
+                  <div class="guide-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="2.2"/><path d="M12 8v6l-3 5M12 14l3 5"/></svg></div>
+                  <div><strong>Grábate de perfil y cuerpo completo</strong><div class="card-subtitle">Asegúrate de que se vean tu cabeza y tus pies durante todo el ejercicio.</div></div>
+                </div>
+                <div class="guide-step">
+                  <div class="guide-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/></svg></div>
+                  <div><strong>Busca buena luz y fondo despejado</strong><div class="card-subtitle">Evita ventanas detrás de ti y procura que nadie pase por el fondo.</div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="stack">
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">3. Sube tu grabación</h2>
+                </div>
+                <div class="form-stack">
+                  <label class="field">
+                    <span>¿Qué ejercicio grabaste?</span>
+                    <select id="portal-exercise" class="input"></select>
+                  </label>
+                  <div id="portal-dropzone" class="dropzone" tabindex="0" role="button">
+                    <input type="file" id="portal-file" accept=".mp4,.mov,.avi,video/*" hidden />
+                    <div class="dropzone-icon">
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    </div>
+                    <div class="dropzone-title" id="portal-dropzone-title">Selecciona o arrastra tu video aquí</div>
+                    <div class="dropzone-hint">Soporta MP4 o MOV desde tu celular</div>
+                  </div>
+                  <button class="btn btn-primary" id="btn-portal-upload" disabled>Enviar al kinesiólogo</button>
+                  <div id="portal-progress" class="progress-panel hidden">
+                    <div class="progress-head"><strong id="portal-stage">Enviando...</strong><span id="portal-pct" class="mono">0%</span></div>
+                    <div class="progress-track"><div id="portal-bar" class="progress-fill" style="width:0%"></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">4. Tu progreso reciente</h2>
+                </div>
+                <div id="portal-progress-body"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal: Nuevo Paciente -->
+  <div id="modal-patient" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-patient-title">
+    <div class="modal-backdrop" data-close-modal="modal-patient"></div>
+    <div class="modal-card">
+      <h2 id="modal-patient-title" style="margin:0 0 6px;font-size:18px;">Registrar paciente</h2>
+      <p class="card-subtitle" style="margin-bottom:16px;">Se almacena únicamente el primer nombre y datos clínicos básicos.</p>
+      <form id="form-new-patient" class="form-stack">
+        <label class="field">
+          <span>Primer nombre *</span>
+          <input type="text" id="np-name" class="input" required placeholder="Ej. Camila" />
+        </label>
+        <label class="field">
+          <span>Diagnóstico o motivo de rehabilitación</span>
+          <input type="text" id="np-diagnosis" class="input" placeholder="Ej. Postoperatorio de rodilla" />
+        </label>
+        <label class="field">
+          <span>Edad (opcional)</span>
+          <input type="number" id="np-age" class="input" min="1" max="115" placeholder="Ej. 34" />
+        </label>
+        <div class="action-row end" style="margin-top:8px;">
+          <button type="button" class="btn btn-secondary" data-close-modal="modal-patient">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar paciente</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Detalle de Sesión -->
+  <div id="modal-session" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-session-title">
+    <div class="modal-backdrop" data-close-modal="modal-session"></div>
+    <div class="modal-card modal-wide">
+      <div class="card-header">
+        <div>
+          <h2 id="modal-session-title" style="margin:0;font-size:18px;">Detalle de sesión</h2>
+          <p id="modal-session-sub" class="card-subtitle"></p>
+        </div>
+        <button class="btn btn-ghost btn-sm" data-close-modal="modal-session">Cerrar</button>
+      </div>
+      <div id="modal-session-body"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>
