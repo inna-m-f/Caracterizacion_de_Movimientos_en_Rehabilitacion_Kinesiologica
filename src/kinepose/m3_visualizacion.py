@@ -14,7 +14,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from m3_pose import LADO, abrir_video
+from kinepose.m3_pose import LADO, abrir_video
 
 # Paleta (RGB) alineada con el prototipo de interfaz
 FONDO = (13, 22, 26)
