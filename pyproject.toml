@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kinepose"
+version = "1.0.0"
+description = "Sistema de caracterización de movimientos en rehabilitación kinesiológica (PDI, USM 2026-2)"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    "opencv-python>=4.8,<5",
+    "numpy>=1.24,<2",
+    "scipy>=1.11,<2",
+    "matplotlib>=3.7,<4",
+    "Pillow>=10.0,<12",
+    "mediapipe==0.10.21",
+]
+
+[project.scripts]
+kinepose = "kinepose.main:main"
+kinepose-server = "kinepose.servidor_kinepose:main"
+kinepose-compare = "kinepose.comparar_sesiones:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
