@@ -3,11 +3,10 @@ KinePose · Detección automática del ejercicio (Iteración 6).
 
 Adaptado del clasificador biomecánico de la rama dev-hito-3 (src/kinepose/pipeline/exercise_classifier.py):
 reglas interpretables sobre la cinemática real del video, sin aprendizaje automático ni nombres de archivo.
-  1. Postura: de pie o acostado (orientación del tronco hombro→cadera en la imagen).
-  2. Plano: frontal o lateral (ancho aparente de hombros / largo del tronco).
-  3. Rango de cada articulación (percentil 95 − percentil 5 de la serie validada y suavizada por M4).
-  4. Articulación dominante → ejercicio del catálogo con esa articulación principal, postura y plano.
-
+1. Postura: de pie o acostado (orientación del tronco hombro→cadera en la imagen).
+2. Plano: frontal o lateral (ancho aparente de hombros / largo del tronco).
+3. Rango de cada articulación (percentil 95 − percentil 5 de la serie validada y suavizada por M4).
+4. Articulación dominante → ejercicio del catálogo con esa articulación principal, postura y plano.
 Es una SUGERENCIA: la sesión queda marcada «detectado automáticamente» hasta que el kinesiólogo la confirma
 o elige otro ejercicio. Nunca reemplaza la decisión clínica.
 """
