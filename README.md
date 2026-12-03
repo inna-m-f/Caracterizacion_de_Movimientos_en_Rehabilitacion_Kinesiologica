@@ -26,3 +26,6 @@ https://usmcl-my.sharepoint.com/:f:/g/personal/cacosta_usm_cl/IgDeV0LYwfXhT4Fu2D
 
 ### Manual de instalación:
 
+### Manual del usuario:
+
+### Demostración del funcionamiento:
