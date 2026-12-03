@@ -8,23 +8,154 @@ M3 - Estimación de pose y tracking articular (KinePose)
     validar_longitud_segmentos(lm)      -> descarta cuadros con segmentos anatómicamente imposibles
 
 Usa MediaPipe Pose (BlazePose, 33 landmarks).
+
+[Iteración 1] Compatibilidad de versiones de MediaPipe:
+    - mediapipe <= 0.10.21 trae la API "legacy" (mp.solutions.pose) con el modelo incluido.
+    - mediapipe >= 0.10.31 ELIMINÓ mp.solutions; solo queda la API Tasks (PoseLandmarker),
+      que necesita un archivo de modelo .task y, para video, running_mode=VIDEO + detect_for_video().
+    Antes, este módulo hacía `mp.solutions.pose.PoseLandmark` al importarse, por lo que fallaba
+    con versiones nuevas. Ahora los índices y conexiones están definidos localmente y la
+    inferencia pasa por EstimadorPose, que elige el backend disponible y lo registra.
 """
 from __future__ import annotations
 
+import os
+from enum import IntEnum
+
 import cv2
 import numpy as np
-import mediapipe as mp
 from scipy.signal import savgol_filter
 
-L = mp.solutions.pose.PoseLandmark
-# índices por lado
+
+class L(IntEnum):
+    """Índices de los 33 landmarks de BlazePose (mismos nombres que mp.solutions.pose.PoseLandmark)."""
+    NOSE = 0; LEFT_EYE_INNER = 1; LEFT_EYE = 2; LEFT_EYE_OUTER = 3; RIGHT_EYE_INNER = 4; RIGHT_EYE = 5
+    RIGHT_EYE_OUTER = 6; LEFT_EAR = 7; RIGHT_EAR = 8; MOUTH_LEFT = 9; MOUTH_RIGHT = 10
+    LEFT_SHOULDER = 11; RIGHT_SHOULDER = 12; LEFT_ELBOW = 13; RIGHT_ELBOW = 14; LEFT_WRIST = 15
+    RIGHT_WRIST = 16; LEFT_PINKY = 17; RIGHT_PINKY = 18; LEFT_INDEX = 19; RIGHT_INDEX = 20
+    LEFT_THUMB = 21; RIGHT_THUMB = 22; LEFT_HIP = 23; RIGHT_HIP = 24; LEFT_KNEE = 25; RIGHT_KNEE = 26
+    LEFT_ANKLE = 27; RIGHT_ANKLE = 28; LEFT_HEEL = 29; RIGHT_HEEL = 30; LEFT_FOOT_INDEX = 31
+    RIGHT_FOOT_INDEX = 32
+
+
+# índices por lado ("izq"/"der" = lado anatómico del sujeto según MediaPipe)
 LADO = {
-    "izq": dict(hombro=L.LEFT_SHOULDER, cadera=L.LEFT_HIP, rodilla=L.LEFT_KNEE, tobillo=L.LEFT_ANKLE,
-                talon=L.LEFT_HEEL, pie=L.LEFT_FOOT_INDEX),
-    "der": dict(hombro=L.RIGHT_SHOULDER, cadera=L.RIGHT_HIP, rodilla=L.RIGHT_KNEE, tobillo=L.RIGHT_ANKLE,
-                talon=L.RIGHT_HEEL, pie=L.RIGHT_FOOT_INDEX),
+    "izq": dict(hombro=L.LEFT_SHOULDER, codo=L.LEFT_ELBOW, muneca=L.LEFT_WRIST, cadera=L.LEFT_HIP,
+                rodilla=L.LEFT_KNEE, tobillo=L.LEFT_ANKLE, talon=L.LEFT_HEEL, pie=L.LEFT_FOOT_INDEX),
+    "der": dict(hombro=L.RIGHT_SHOULDER, codo=L.RIGHT_ELBOW, muneca=L.RIGHT_WRIST, cadera=L.RIGHT_HIP,
+                rodilla=L.RIGHT_KNEE, tobillo=L.RIGHT_ANKLE, talon=L.RIGHT_HEEL, pie=L.RIGHT_FOOT_INDEX),
 }
-CONEXIONES = mp.solutions.pose.POSE_CONNECTIONS
+# Mismas 35 conexiones que mp.solutions.pose.POSE_CONNECTIONS
+CONEXIONES = frozenset([
+    (0, 1), (1, 2), (2, 3), (3, 7), (0, 4), (4, 5), (5, 6), (6, 8), (9, 10), (11, 12), (11, 13),
+    (13, 15), (15, 17), (15, 19), (15, 21), (17, 19), (12, 14), (14, 16), (16, 18), (16, 20),
+    (16, 22), (18, 20), (11, 23), (12, 24), (23, 24), (23, 25), (24, 26), (25, 27), (26, 28),
+    (27, 29), (28, 30), (29, 31), (30, 32), (27, 31), (28, 32)])
+
+
+# ---------------------------------------------------------------------------
+# Backend de MediaPipe (legacy o Tasks), elegido automáticamente
+# ---------------------------------------------------------------------------
+class EstimadorPose:
+    """Envoltorio único de MediaPipe Pose para todo el proyecto.
+
+    backend="auto": usa la API Tasks (PoseLandmarker, modo VIDEO, detect_for_video) si existe el
+    archivo de modelo `ruta_modelo_tasks`; si no, usa la API legacy (mp.solutions.pose) cuando la
+    versión instalada la trae. Si no hay ninguna de las dos, lanza un error explicativo.
+
+    procesar(rgb, ts_ms) -> (lm, presencia, mascara)
+        lm: (33, 4) float32 = x_px, y_px, z (escala de x), visibilidad; NaN si no hay persona.
+        presencia: (33,) (solo Tasks; NaN en legacy).
+        mascara: probabilidad de persona (H, W) float32 o None.
+    """
+
+    def __init__(self, modo_video: bool = True, complejidad: int = 1, min_deteccion: float = 0.5,
+                 min_seguimiento: float = 0.5, min_presencia: float = 0.5, segmentacion: bool = False,
+                 ruta_modelo_tasks: str | None = None, backend: str = "auto"):
+        import mediapipe as mp
+        self._mp = mp
+        self.version_mediapipe = getattr(mp, "__version__", "desconocida")
+        self.modo_video = modo_video
+        self.segmentacion = segmentacion
+        self._ultimo_ts = -1
+        tiene_legacy = getattr(mp, "solutions", None) is not None and hasattr(mp.solutions, "pose")
+        modelo_ok = bool(ruta_modelo_tasks) and os.path.exists(ruta_modelo_tasks)
+        if backend == "auto":
+            backend = "tasks" if modelo_ok else ("legacy" if tiene_legacy else None)
+        if backend is None:
+            raise RuntimeError(
+                f"MediaPipe {self.version_mediapipe} no incluye mp.solutions y no se encontró el modelo "
+                f"'{ruta_modelo_tasks}'. Descargue pose_landmarker_full.task (ver README) o instale "
+                f"mediapipe==0.10.21 (Python 3.9-3.12).")
+        self.backend = backend
+        if backend == "legacy":
+            self._pose = mp.solutions.pose.Pose(
+                static_image_mode=not modo_video, model_complexity=complejidad,
+                smooth_landmarks=modo_video, enable_segmentation=segmentacion,
+                min_detection_confidence=min_deteccion, min_tracking_confidence=min_seguimiento)
+            self.modelo = f"BlazePose GHUM (legacy mp.solutions.pose, model_complexity={complejidad})"
+        elif backend == "tasks":
+            if not modelo_ok:
+                raise RuntimeError(f"No existe el modelo de MediaPipe Tasks: {ruta_modelo_tasks}")
+            from mediapipe.tasks import python as mp_tasks
+            from mediapipe.tasks.python import vision
+            modo = vision.RunningMode.VIDEO if modo_video else vision.RunningMode.IMAGE
+            opciones = vision.PoseLandmarkerOptions(
+                base_options=mp_tasks.BaseOptions(model_asset_path=ruta_modelo_tasks),
+                running_mode=modo, num_poses=1, min_pose_detection_confidence=min_deteccion,
+                min_pose_presence_confidence=min_presencia, min_tracking_confidence=min_seguimiento,
+                output_segmentation_masks=segmentacion)
+            self._pose = vision.PoseLandmarker.create_from_options(opciones)
+            self.modelo = f"PoseLandmarker Tasks ({os.path.basename(ruta_modelo_tasks)})"
+        else:
+            raise ValueError("backend debe ser 'auto', 'legacy' o 'tasks'")
+
+    def descripcion(self) -> dict:
+        return {"mediapipe": self.version_mediapipe, "backend": self.backend, "modelo": self.modelo,
+                "modo": "VIDEO (seguimiento entre cuadros)" if self.modo_video else "IMAGEN (cuadro a cuadro)"}
+
+    def procesar(self, rgb: np.ndarray, ts_ms: float | None = None):
+        h, w = rgb.shape[:2]
+        rgb = np.ascontiguousarray(rgb)
+        lm = np.full((33, 4), np.nan, np.float32)
+        pres = np.full(33, np.nan, np.float32)
+        mascara = None
+        if self.backend == "legacy":
+            res = self._pose.process(rgb)
+            if res.pose_landmarks:
+                lm[:] = [(p.x * w, p.y * h, p.z * w, p.visibility) for p in res.pose_landmarks.landmark]
+            if self.segmentacion and res.segmentation_mask is not None:
+                mascara = res.segmentation_mask.astype(np.float32)
+        else:
+            imagen = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb)
+            if self.modo_video:
+                # detect_for_video exige marcas de tiempo (ms) enteras y estrictamente crecientes
+                ts = int(round(ts_ms if ts_ms is not None else self._ultimo_ts + 33))
+                ts = max(ts, self._ultimo_ts + 1)
+                self._ultimo_ts = ts
+                res = self._pose.detect_for_video(imagen, ts)
+            else:
+                res = self._pose.detect(imagen)
+            if res.pose_landmarks:
+                pts = res.pose_landmarks[0]
+                lm[:] = [(p.x * w, p.y * h, p.z * w, p.visibility if p.visibility is not None else np.nan)
+                         for p in pts]
+                pres[:] = [p.presence if p.presence is not None else np.nan for p in pts]
+            if self.segmentacion and res.segmentation_masks:
+                mascara = res.segmentation_masks[0].numpy_view().astype(np.float32).squeeze()
+        return lm, pres, mascara
+
+    def close(self):
+        try:
+            self._pose.close()
+        except Exception:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
 
 def abrir_video(ruta: str) -> cv2.VideoCapture:
@@ -53,7 +184,8 @@ def _desrotar_puntos(xy, rot, w, h):
 
 def estimar_pose_video(ruta: str, ancho_max: int = 720, complejidad: int = 1, roi_fn=None,
                        escala_mascara: float = 0.25, callback=None, rotacion: str | None = None,
-                       max_cuadros: int | None = None, paso: int = 1, modo_estatico: bool = False) -> dict:
+                       max_cuadros: int | None = None, paso: int = 1, modo_estatico: bool = False,
+                       ruta_modelo_tasks: str | None = None) -> dict:
     """Corre MediaPipe Pose cuadro a cuadro.
     roi_fn(frame_rgb, i) -> (x,y,w,h) opcional: si se entrega, la pose se estima dentro del
     recorte (ROI de M2) y se re-proyecta a coordenadas de la imagen completa."""
@@ -61,9 +193,8 @@ def estimar_pose_video(ruta: str, ancho_max: int = 720, complejidad: int = 1, ro
     fps = cap.get(cv2.CAP_PROP_FPS)
     # modo_estatico=True: detección independiente en cada cuadro (sin tracking interno).
     # Más lento, pero un cuadro malo no contamina a los siguientes y el resultado es reproducible.
-    pose = mp.solutions.pose.Pose(static_image_mode=modo_estatico, model_complexity=complejidad,
-                                  enable_segmentation=True, smooth_landmarks=not modo_estatico,
-                                  min_detection_confidence=0.5, min_tracking_confidence=0.5)
+    pose = EstimadorPose(modo_video=not modo_estatico, complejidad=complejidad, segmentacion=True,
+                         ruta_modelo_tasks=ruta_modelo_tasks)
     lms, mascaras = [], []
     i = 0
     tam = None
@@ -90,19 +221,17 @@ def estimar_pose_video(ruta: str, ancho_max: int = 720, complejidad: int = 1, ro
         # acostados, girar 90° el cuadro mejora mucho la detección.
         h_, w_ = sub.shape[:2]
         sub_r = np.ascontiguousarray(_rotar(sub, rotacion))
-        res = pose.process(sub_r)
+        raw, _, seg_prob = pose.procesar(sub_r, cap.get(cv2.CAP_PROP_POS_MSEC))
         arr = np.full((33, 4), np.nan, np.float32)
         mask = np.zeros((int(H * escala_mascara), int(W * escala_mascara)), np.uint8)
-        if res.pose_landmarks:
-            hr, wr = sub_r.shape[:2]
-            raw = np.array([(p.x * wr, p.y * hr, p.z * wr, p.visibility) for p in res.pose_landmarks.landmark])
+        if not np.isnan(raw[0, 0]):
             raw[:, :2] = _desrotar_puntos(raw[:, :2], rotacion, w_, h_)
             raw[:, 0] += x0
             raw[:, 1] += y0
             arr[:] = raw
-        if res.segmentation_mask is not None:
+        if seg_prob is not None:
             full = np.zeros((H, W), np.float32)
-            seg = res.segmentation_mask
+            seg = seg_prob
             if rotacion == "cw":
                 seg = cv2.rotate(seg, cv2.ROTATE_90_COUNTERCLOCKWISE)
             elif rotacion == "ccw":
@@ -186,6 +315,43 @@ def calcular_angulos_articulares(lm: np.ndarray, lado: str | None = None, vis_mi
         "pierna": mask(angulo_con_referencia(P("rodilla"), P("tobillo"), ref_horizontal_deg), "rodilla", "tobillo"),
     }
     return out
+
+
+# ---------------------------------------------------------------------------
+# [Iteración 1] Ángulos clínicos genéricos, definidos por ejercicio (config_kinepose.DEF_ANGULOS)
+# ---------------------------------------------------------------------------
+def lado_mas_visible_puntos(lm: np.ndarray, claves) -> str:
+    """Como lado_mas_visible, pero con los puntos que usa el ejercicio (p. ej. brazo en vez de pierna)."""
+    vis = {}
+    for s in LADO:
+        v = lm[:, [int(LADO[s][k]) for k in claves], 3]
+        vis[s] = float(np.nanmean(v)) if np.isfinite(v).any() else -1.0
+    return max(vis, key=vis.get)
+
+
+def angulo_clinico(lm: np.ndarray, definicion: dict, lado: str, vis_min: float = 0.5) -> np.ndarray:
+    """Serie (T,) de un ángulo en convención clínica 2D. NaN cuando algún punto necesario no
+    supera la visibilidad mínima o cae fuera de la imagen (no se inventan mediciones).
+
+    definicion["tipo"]:
+      "flexion"              180° - ángulo interno de 3 puntos (0° = segmento extendido)
+      "interno"              ángulo interno de 3 puntos (p. ej. elevación del brazo: cadera-hombro-codo)
+      "inclinacion_vertical" inclinación del segmento p0->p1 respecto a la vertical de la imagen
+    """
+    idx = [int(LADO[lado][k]) for k in definicion["puntos"]]
+    P = [lm[:, i, :2].astype(np.float64) for i in idx]
+    if definicion["tipo"] == "flexion":
+        v = 180.0 - angulo_3p(*P)
+    elif definicion["tipo"] == "interno":
+        v = angulo_3p(*P)
+    elif definicion["tipo"] == "inclinacion_vertical":
+        v = angulo_con_referencia(P[0], P[1], 90.0)
+    else:
+        raise ValueError(f"tipo de ángulo desconocido: {definicion['tipo']}")
+    ok = np.all([lm[:, i, 3] >= vis_min for i in idx], axis=0)
+    v = v.astype(np.float64)
+    v[~ok] = np.nan
+    return v
 
 
 def validar_longitud_segmentos(lm: np.ndarray, lado: str, tol: float = 0.35) -> np.ndarray:
@@ -276,3 +442,81 @@ def detectar_repeticiones(serie: np.ndarray, fps: float, tipo: str = "valle", pr
                      # completa = vuelve al menos al 60 % de la posición inicial
                      "completa": bool(subida >= 0.6 * bajada and bajada >= 0.6 * subida)})
     return [r for r in reps if r["duracion_s"] >= dur_min_s]
+
+
+# ---------------------------------------------------------------------------
+# [Iteración 3] Segmentación de repeticiones robusta a pausas y a amplitudes distintas
+# ---------------------------------------------------------------------------
+def segmentar_repeticiones(serie: np.ndarray, fps: float, prom_min: float = 8.0, prom_rel: float = 0.4,
+                           dist_min_s: float = 1.0, dur_min_s: float = 1.0, umbral_reposo: float = 0.10,
+                           rango_min: float = 10.0, hueco_max_s: float = 0.5) -> list[dict]:
+    """Repeticiones sobre un ángulo en convención clínica (el esfuerzo es un PICO).
+
+    Diferencias con detectar_repeticiones (Iteración 1):
+      - prominencia relativa al rango del ejercicio: max(prom_min, prom_rel * (p95 - p5)), así un
+        ejercicio de 20° de recorrido y otro de 170° se segmentan con el mismo criterio;
+      - la repetición se RECORTA a su fase activa: empieza cuando el ángulo supera el reposo previo
+        en umbral_reposo * amplitud y termina cuando vuelve a él. Las pausas entre repeticiones no
+        quedan dentro de la repetición (antes producían "repeticiones" de 20 s);
+      - huecos sin medición más largos que hueco_max_s no se interpolan: cortan la señal;
+      - se marca como "atipica" la repetición cuya duración o rango se aleja mucho de la mediana.
+    Devuelve índices (inicio, pico, fin) sobre la serie, rango, duración y banderas."""
+    from scipy.signal import find_peaks
+    s = np.asarray(serie, np.float64)
+    ok = np.isfinite(s)
+    if ok.sum() < max(10, int(dur_min_s * fps)):
+        return []
+    rango = float(np.percentile(s[ok], 95) - np.percentile(s[ok], 5))
+    if rango < rango_min:
+        return []
+    t = np.arange(len(s))
+    x = np.interp(t, t[ok], s[ok])
+    # huecos largos: no se buscan picos ni bordes a través de ellos
+    largo = np.zeros(len(s), bool)
+    hmax = int(hueco_max_s * fps)
+    ini = None
+    for i, v in enumerate(list(ok) + [True]):
+        if not v and ini is None:
+            ini = i
+        elif v and ini is not None:
+            if i - ini > hmax:
+                largo[ini:i] = True
+            ini = None
+    prom = max(prom_min, prom_rel * rango)
+    picos, _ = find_peaks(np.where(largo, -1e9, x), prominence=prom, distance=max(1, int(dist_min_s * fps)))
+    reps = []
+    for k, p in enumerate(picos):
+        a0 = picos[k - 1] if k > 0 else 0
+        b0 = picos[k + 1] if k + 1 < len(picos) else len(s) - 1
+        # no cruzar huecos largos
+        izq = np.flatnonzero(largo[a0:p])
+        a0 = a0 + izq[-1] + 1 if len(izq) else a0
+        der = np.flatnonzero(largo[p:b0 + 1])
+        b0 = p + der[0] - 1 if len(der) else b0
+        lb = a0 + int(np.argmin(x[a0:p + 1]))          # reposo antes
+        rb = p + int(np.argmin(x[p:b0 + 1]))           # reposo después
+        amp_i, amp_d = x[p] - x[lb], x[p] - x[rb]
+        if max(amp_i, amp_d) < prom_min:
+            continue
+        # fase activa: desde que sale del reposo hasta que vuelve a él
+        sube = np.flatnonzero(x[lb:p + 1] <= x[lb] + umbral_reposo * amp_i)
+        baja = np.flatnonzero(x[p:rb + 1] <= x[rb] + umbral_reposo * amp_d)
+        i0 = lb + int(sube[-1]) if len(sube) else lb
+        i1 = p + int(baja[0]) if len(baja) else rb
+        seg = s[i0:i1 + 1]
+        dur = (i1 - i0) / fps
+        if dur < dur_min_s:
+            continue
+        # rango: del reposo (el menor de los dos lados) al pico; no se usa el tramo recortado, que
+        # por construcción empieza un poco sobre el reposo y subestimaría el rango
+        reps.append({"inicio": int(i0), "pico": int(p), "fin": int(i1), "angulo_pico": float(x[p]),
+                     "angulo_reposo": float(min(x[lb], x[rb])),
+                     "rom": float(x[p] - min(x[lb], x[rb])), "duracion_s": float(dur),
+                     "validos_pct": float(np.isfinite(seg).mean() * 100),
+                     "completa": bool(amp_d >= 0.6 * amp_i and amp_i >= 0.6 * amp_d)})
+    if reps:
+        md = np.median([r["duracion_s"] for r in reps])
+        mr = np.median([r["rom"] for r in reps])
+        for r in reps:
+            r["atipica"] = bool(r["duracion_s"] > 2.5 * md or r["duracion_s"] < 0.4 * md or r["rom"] < 0.5 * mr)
+    return reps
