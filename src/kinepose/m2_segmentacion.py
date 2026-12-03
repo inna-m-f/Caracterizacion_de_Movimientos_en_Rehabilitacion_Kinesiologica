@@ -229,3 +229,80 @@ def dibujar_resultado(frame_rgb, mask, bbox, color=(0, 220, 200), alpha=0.35):
         x, y, w, h = bbox
         cv2.rectangle(out, (x, y), (x + w, y + h), (255, 60, 60), 3)
     return out
+
+
+# ---------------------------------------------------------------------------
+# [Iteración 2] Preparación de la entrada de MediaPipe (M2 -> M3)
+# ---------------------------------------------------------------------------
+# Pregunta evaluada (demo/evaluar_entrada_m3.py): ¿qué imagen conviene entregar a MediaPipe?
+#   "rgb_completo": el cuadro tal cual (línea base de la Iteración 1)
+#   "roi_pose"    : recorte cuadrado alrededor del esqueleto detectado en el cuadro anterior
+#   "mascara_m2"  : RGB con el fondo reemplazado por gris según la máscara Otsu + morfología de M2
+#   "roi_m2"      : recorte al rectángulo de la máscara Otsu de M2
+# Ninguna estrategia tiene parámetros para el usuario: son decisiones internas documentadas.
+ESTRATEGIAS_ENTRADA = ("rgb_completo", "roi_pose", "mascara_m2", "roi_m2")
+
+
+class EntradaM3:
+    """preparar(rgb) -> (imagen_para_mediapipe, (x0, y0), roi | None)
+    actualizar(lm_completo)  se llama después de cada estimación con los landmarks (33,4) ya
+    expresados en coordenadas del cuadro completo (NaN si no hubo detección)."""
+
+    def __init__(self, estrategia: str = "rgb_completo", margen: float = 0.30, alpha: float = 0.35,
+                 vis_min: float = 0.3, lado_min_frac: float = 0.25, gris: int = 128):
+        if estrategia not in ESTRATEGIAS_ENTRADA:
+            raise ValueError(f"estrategia debe ser una de {ESTRATEGIAS_ENTRADA}")
+        self.estrategia = estrategia
+        self.margen, self.alpha, self.vis_min = margen, alpha, vis_min
+        self.lado_min_frac, self.gris = lado_min_frac, gris
+        self._c = None          # centro suavizado (x, y)
+        self._s = None          # lado suavizado del recorte cuadrado
+        self.ultima_mascara = None
+
+    # ---- ROI guiada por la pose del cuadro anterior ----
+    def _roi_pose(self, W, H):
+        if self._c is None:
+            return None                                   # sin persona: buscar en todo el cuadro
+        s = int(round(min(max(self._s, self.lado_min_frac * min(W, H)), max(W, H))))
+        w, h = min(s, W), min(s, H)
+        x0 = int(np.clip(self._c[0] - w / 2, 0, W - w))
+        y0 = int(np.clip(self._c[1] - h / 2, 0, H - h))
+        return (x0, y0, w, h)
+
+    def actualizar(self, lm: np.ndarray, W: int, H: int):
+        if self.estrategia != "roi_pose":
+            return
+        ok = np.isfinite(lm[:, 0]) & (np.nan_to_num(lm[:, 3]) >= self.vis_min)
+        if ok.sum() < 6:
+            self._c = self._s = None                      # se perdió: el próximo cuadro va completo
+            return
+        p = lm[ok, :2]
+        x0, y0 = np.clip(p.min(0), 0, [W - 1, H - 1])
+        x1, y1 = np.clip(p.max(0), 0, [W - 1, H - 1])
+        c = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
+        s = max(x1 - x0, y1 - y0) * (1 + 2 * self.margen)
+        if self._c is None:
+            self._c, self._s = c, s
+        else:
+            self._c = self._c + self.alpha * (c - self._c)
+            # crece de inmediato (un brazo que sube no debe quedar fuera) y se achica de a poco
+            self._s = s if s > self._s else self._s + self.alpha * (s - self._s)
+
+    def preparar(self, rgb: np.ndarray):
+        H, W = rgb.shape[:2]
+        if self.estrategia == "rgb_completo":
+            return rgb, (0, 0), None
+        if self.estrategia == "roi_pose":
+            roi = self._roi_pose(W, H)
+        else:
+            mask, bbox = segmentar_sujeto(rgb, None, margen_roi=0.10 if self.estrategia == "roi_m2" else 0.0)
+            self.ultima_mascara = mask
+            if self.estrategia == "mascara_m2":
+                out = rgb.copy()
+                out[mask == 0] = self.gris
+                return out, (0, 0), bbox
+            roi = bbox
+        if roi is None:
+            return rgb, (0, 0), None
+        x, y, w, h = roi
+        return np.ascontiguousarray(rgb[y:y + h, x:x + w]), (x, y), roi

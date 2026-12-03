@@ -21,7 +21,7 @@ import os
 import numpy as np
 from scipy.interpolate import CubicSpline
 
-from m3_pose import LADO
+from kinepose.m3_pose import LADO
 
 ANGULOS_FLEXION = {"rodilla", "cadera"}       # se reportan como 180 - ángulo interno
 NOMBRES = {"rodilla": "Flexión de rodilla", "cadera": "Flexión de cadera", "tronco": "Inclinación del tronco",
