@@ -4,6 +4,31 @@
 
 Sistema basado en procesamiento digital de imágenes y visión por computador para apoyar la evaluación y seguimiento del movimiento durante ejercicios de rehabilitación kinesiológica. Permite detectar y seguir puntos articulares en video, calcular ángulos y rangos de movimiento (ROM), comparar sesiones a lo largo del tiempo y gestionar fichas clínicas y envíos desde una interfaz web local (modo **Kinesiólogo** y **Portal del paciente**).
 
+> **Alcance del prototipo:** KinePose es un prototipo académico de apoyo a la evaluación kinesiológica. Los ángulos son estimaciones 2D a partir de video con MediaPipe (no equivalen a goniometría validada ni constituyen diagnóstico) y deben ser interpretados por un profesional. La ejecución es 100% local (`127.0.0.1:8766`): los videos y resultados no salen del computador.
+
+## Funcionalidades y métricas
+
+- **Modos de uso en interfaz web local:**
+  - **Kinesiólogo:** gestión de fichas de pacientes, historial y evolución, registro de sesiones con verificación de protocolo, comparación visual entre sesiones con observaciones y catálogo editable de ejercicios.
+  - **Portal del paciente:** consulta de ejercicios asignados, instrucciones de grabación y carga/grabación de video para envío al kinesiólogo.
+- **Ejercicios y ángulos 2D soportados:** catálogo base (*Sentadilla*, *Elevación de pierna en colchoneta*, *Ejercicio con aro frontal* y *Elevación de balón lateral*), más detección automática sobre ejercicios genéricos por articulación (**flexión de rodilla**, **flexión de cadera**, **inclinación del tronco**, **elevación de hombro** y **flexión de codo**).
+- **Métricas y salidas por sesión:** conteo y segmentación de repeticiones, ángulos articulares, rango de movimiento (ROM), verificación de condiciones de captura (estabilidad de cámara, orientación y tamaño del sujeto) y video anotado.
+- **Comparación inter-sesión (M5):** normalización de ciclos `0–100 %`, alineamiento temporal DTW, alertas experimentales de variación (`> 10 %` y `≥ 5°`) y exportación de informe en PDF.
+
+## Arquitectura del pipeline PDI
+
+```mermaid
+flowchart LR
+    M1["M1: Adquisición y validación"] --> STAB["Estabilización 2D (auto)"]
+    STAB --> M2["M2: Segmentación PDI"]
+    STAB --> M3["M3: Estimación de pose 2D"]
+    M3 --> M4["M4: Tracking temporal y corrección L/R"]
+    M4 --> DET["Detección de ejercicio y ROM"]
+    DET --> M5["M5: Comparación inter-sesión (DTW) e informe PDF"]
+```
+
+![Ejemplo del pipeline PDI sobre sentadilla](docs/videos_demostracion/pipeline_sent1.png)
+
 ## Integrantes del equipo
 
 | Nombre | Rol |
