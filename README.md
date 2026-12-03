@@ -10,7 +10,7 @@ Sistema basado en procesamiento digital de imágenes y visión por computador pa
 | --- | --- |
 | Constanza Acosta | 202330019-5 |
 | Francisco González | 202330029-2 |
-| Manuel de la Hoz | 202004064-8 |
+| Manuel De La Hoz | 202004064-8 |
 | Ignacia Márquez | 202030015-1 |
 | Jossefa Zamora | 201903029-9 |
 
