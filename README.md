@@ -69,7 +69,7 @@ pytest tests -q
 
 ## Videos de prueba
 
-- Repositorio compartido de videos de prueba: https://usmcl-my.sharepoint.com/:f:/g/personal/cacosta_usm_cl/IgDeV0LYwfXhT4Fu2DaIbZLYAbBgRWjzC_tq7K3AzUXjYyA?e=RDHaSg
+- Repositorio compartido de videos de prueba: https://drive.google.com/drive/folders/1k1swwWdNGlPPjw3bkmPwPUYuQfG4njZg?usp=share_link
 
 ## Manual de instalación y uso
 
