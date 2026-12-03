@@ -4,3 +4,4 @@ numpy<2                 # requerido por mediapipe 0.10.21
 scipy>=1.10
 matplotlib>=3.7
 pillow>=10
+imageio-ffmpeg>=0.5      # ffmpeg portable: video anotado en H.264 y conversión de grabaciones WebM de la cámara
