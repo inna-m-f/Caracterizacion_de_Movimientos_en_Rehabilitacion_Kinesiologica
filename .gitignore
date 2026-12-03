@@ -1,0 +1,15 @@
+# Resultados de procesamiento: contienen datos de pacientes, no se versionan
+resultados/
+# Modelos descargados (MediaPipe Tasks)
+modelos/*.task
+# Entornos y cachés
+venv/
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+# Registros de instalación/prueba en Windows
+*_log.txt
+.venv/
+# Videos subidos desde la interfaz (datos de pacientes)
+entradas/
