@@ -1,8 +1,7 @@
 """
 M3 - Estimación de pose y tracking articular (KinePose)
 
-    estimar_pose_video(ruta)            -> dict con landmarks (T,33,4) en píxeles + visibilidad,
-                                           máscara de segmentación DL (reducida) y metadatos
+    estimar_pose_video(ruta)            -> dict con landmarks (T,33,4) en píxeles + visibilidad, máscara de segmentación DL (reducida) y metadatos
     calcular_angulos_articulares(lm)    -> series de ángulos (rodilla, cadera, tronco, pierna)
     suavizar_senales_temporales(serie)  -> interpolación de huecos + Savitzky-Golay
     validar_longitud_segmentos(lm)      -> descarta cuadros con segmentos anatómicamente imposibles
@@ -11,8 +10,7 @@ Usa MediaPipe Pose (BlazePose, 33 landmarks).
 
 [Iteración 1] Compatibilidad de versiones de MediaPipe:
     - mediapipe <= 0.10.21 trae la API "legacy" (mp.solutions.pose) con el modelo incluido.
-    - mediapipe >= 0.10.31 ELIMINÓ mp.solutions; solo queda la API Tasks (PoseLandmarker),
-      que necesita un archivo de modelo .task y, para video, running_mode=VIDEO + detect_for_video().
+    - mediapipe >= 0.10.31 ELIMINÓ mp.solutions; solo queda la API Tasks (PoseLandmarker), que necesita un archivo de modelo .task y, para video, running_mode=VIDEO + detect_for_video().
     Antes, este módulo hacía `mp.solutions.pose.PoseLandmark` al importarse, por lo que fallaba
     con versiones nuevas. Ahora los índices y conexiones están definidos localmente y la
     inferencia pasa por EstimadorPose, que elige el backend disponible y lo registra.
